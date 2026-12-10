@@ -2,6 +2,12 @@
      SPDX-License-Identifier: MPL-2.0
 -->
 
+Release 1.12.1
+==============
+
+- update Go version to 1.27.5
+- dependency updates
+
 Release 1.12.0
 ==============
 
