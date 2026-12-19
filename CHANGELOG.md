@@ -2,6 +2,11 @@
      SPDX-License-Identifier: MPL-2.0
 -->
 
+Release 1.12.2
+==============
+
+- dependency updates
+
 Release 1.12.1
 ==============
 
