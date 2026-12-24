@@ -8,7 +8,7 @@ go 1.27.5
 require (
 	github.com/AlphaOne1/geany v0.1.4
 	github.com/AlphaOne1/midgard v0.3.0
-	github.com/corazawaf/coraza/v3 v3.8.2
+	github.com/corazawaf/coraza/v3 v3.9.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.1
