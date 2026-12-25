@@ -48,6 +48,9 @@ const ServerName = "SonicRed"
 // ReadTimeout is the timeout used to read header and body content.
 const ReadTimeout = 2 * time.Second
 
+// IdleTimeout is the maximum time to wait for the next request on a keep-alive connection.
+const IdleTimeout = 30 * time.Second
+
 // ServerShutdownTimeout is the timeout given to the server to do a controlled shutdown.
 const ServerShutdownTimeout = 5 * time.Second
 
@@ -466,17 +469,25 @@ func run(signalShutdown context.Context) int {
 		Addr:              net.JoinHostPort(config.ListenAddress, config.ListenPort),
 		ReadHeaderTimeout: ReadTimeout,
 		ReadTimeout:       ReadTimeout,
+		IdleTimeout:       IdleTimeout,
 		TLSConfig:         tlsConfig,
 	}
 
 	defer func() { _ = server.Close() }()
 
-	headers, headersErr := headerFilesToHeaders(*config.HeadersFiles)
+	paramHeaders, paramHeadersErr := headerParamToHeaders(*config.Headers)
 
-	if headersErr != nil {
+	if paramHeadersErr != nil {
+		slog.Error("invalid header parameter", slog.String("error", paramHeadersErr.Error()))
+		return 1
+	}
+
+	fileHeaders, fileHeadersErr := headerFilesToHeaders(*config.HeadersFiles)
+
+	if fileHeadersErr != nil {
 		slog.Error("could not process headers file",
 			slog.Any("files", *config.HeadersFiles),
-			slog.String("error", headersErr.Error()))
+			slog.String("error", fileHeadersErr.Error()))
 
 		return 1
 	}
@@ -486,7 +497,7 @@ func run(signalShutdown context.Context) int {
 		config.BasePath,
 		config.RootPath,
 		config.IndexEnabled,
-		append(headerParamToHeaders(*config.Headers), headers...),
+		append(paramHeaders, fileHeaders...),
 		*config.TryFiles,
 		*config.WafCfg,
 		trustedProxies)

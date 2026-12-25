@@ -394,6 +394,22 @@ func TestSonicMainInvalidHeaderFile(t *testing.T) {
 	assert.Equal(t, 1, result, "main should exit with 1")
 }
 
+func TestSonicMainInvalidHeader(t *testing.T) {
+	afterTimer, mainReturn := startMain(t,
+		"sonicred",
+		"-root", "testroot/",
+		"-header", "X Invalid: a",
+		"-address", "localhost",
+		"-iaddress", "localhost",
+	)
+
+	runtime.Gosched()
+
+	result := finalizeMain(t, afterTimer, mainReturn)
+
+	assert.Equal(t, 1, result, "main should exit with 1")
+}
+
 func TestSonicMainInvalidWAFFile(t *testing.T) {
 	afterTimer, mainReturn := startMain(t,
 		"sonicred",
