@@ -5,6 +5,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -20,26 +21,50 @@ import (
 	"github.com/AlphaOne1/midgard/helper"
 
 	"github.com/AlphaOne1/sonicred/utils"
+
+	"golang.org/x/net/http/httpguts"
 )
 
+// ErrInvalidHeader indicates an additional header with an invalid name or value.
+var ErrInvalidHeader = errors.New("invalid header")
+
 // headerParamToHeaders takes additional headers in the form of curl, e.g., "Content-Type: application/json",
-// and generates key-value pairs of them.
-func headerParamToHeaders(param []string) [][2]string {
+// and generates key-value pairs of them. Names and values are validated according to RFC 9110, all invalid
+// headers are reported together.
+func headerParamToHeaders(param []string) ([][2]string, error) {
 	headers := make([][2]string, 0, len(param))
 
-	for _, p := range param {
-		slog.Info("adding header", slog.String("header", p))
-		s := strings.SplitN(p, ":", 2)
+	var errs []error
+
+	for _, header := range param {
+		slog.Info("adding header", slog.String("header", header))
+		s := strings.SplitN(header, ":", 2)
 
 		if len(s) != 2 {
 			s = append(s, "")
 		}
 
 		// surrounding whitespace is not part of a header value (RFC 9110, section 5.5), so it is removed completely
-		headers = append(headers, [2]string{s[0], strings.TrimSpace(s[1])})
+		name, value := s[0], strings.TrimSpace(s[1])
+
+		if !httpguts.ValidHeaderFieldName(name) {
+			errs = append(errs, fmt.Errorf("%w: invalid name in %q", ErrInvalidHeader, header))
+			continue
+		}
+
+		if !httpguts.ValidHeaderFieldValue(value) {
+			errs = append(errs, fmt.Errorf("%w: invalid value in %q", ErrInvalidHeader, header))
+			continue
+		}
+
+		headers = append(headers, [2]string{name, value})
 	}
 
-	return headers
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+
+	return headers, nil
 }
 
 // headerFilesToHeaders reads the additional header information from the given files
@@ -58,7 +83,13 @@ func headerFilesToHeaders(files []string) ([][2]string, error) {
 		allLines = append(allLines, lines...)
 	}
 
-	return headerParamToHeaders(allLines), nil
+	headers, err := headerParamToHeaders(allLines)
+
+	if err != nil {
+		return nil, fmt.Errorf("could not process header files: %w", err)
+	}
+
+	return headers, nil
 }
 
 // readHeaderFile opens and reads a header file, returning the parsed header lines.

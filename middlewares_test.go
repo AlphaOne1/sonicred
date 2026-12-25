@@ -74,24 +74,53 @@ func TestHeaderParamToHeaders(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		param string
-		want  [2]string
+		param   string
+		want    [2]string
+		wantErr bool
 	}{
 		{param: headerA, want: [2]string{nameA, "a"}},
 		{param: "X-A:a", want: [2]string{nameA, "a"}},
 		{param: "X-A:   a  ", want: [2]string{nameA, "a"}},
 		{param: "X-A: a: b", want: [2]string{nameA, "a: b"}},
+		{param: "X-A: a\tb", want: [2]string{nameA, "a\tb"}},
 		{param: nameEmpty, want: [2]string{nameEmpty, ""}},
 		{param: "X-Empty:", want: [2]string{nameEmpty, ""}},
+		{param: "", wantErr: true},
+		{param: ": a", wantErr: true},
+		{param: "X-A : a", wantErr: true},
+		{param: "X A: a", wantErr: true},
+		{param: "X-Ä: a", wantErr: true},
+		{param: "X-A: a\x00b", wantErr: true},
+		{param: "X-A: a\x7fb", wantErr: true},
 	}
 
 	for _, test := range tests {
 		t.Run(test.param, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, [][2]string{test.want}, headerParamToHeaders([]string{test.param}))
+			headers, err := headerParamToHeaders([]string{test.param})
+
+			if test.wantErr {
+				require.ErrorIs(t, err, ErrInvalidHeader)
+				assert.Nil(t, headers)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, [][2]string{test.want}, headers)
 		})
 	}
+}
+
+func TestHeaderParamToHeadersReportsAll(t *testing.T) {
+	t.Parallel()
+
+	_, err := headerParamToHeaders([]string{"X A: a", headerA, "X-B: b\x00"})
+
+	require.ErrorIs(t, err, ErrInvalidHeader)
+	assert.Contains(t, err.Error(), `"X A: a"`)
+	assert.Contains(t, err.Error(), `"X-B: b\x00"`)
 }
 
 func TestPreprocessTryFiles(t *testing.T) {
