@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"github.com/AlphaOne1/midgard"
 	"github.com/AlphaOne1/midgard/defs"
 	"github.com/AlphaOne1/midgard/handler/accesslog"
+	"github.com/AlphaOne1/midgard/handler/accesslog/field"
 	"github.com/AlphaOne1/midgard/handler/correlation"
 	"github.com/AlphaOne1/midgard/helper"
 
@@ -57,6 +59,9 @@ var ErrEmptyRootPath = errors.New("root path must not be empty")
 
 // ErrInvalidBasePath indicates that the base path configuration must start with a forward slash (/).
 var ErrInvalidBasePath = errors.New("base path must start with /")
+
+// ErrInvalidTrustedProxy indicates that a trusted proxy is neither an IP address nor a network in CIDR notation.
+var ErrInvalidTrustedProxy = errors.New("trusted proxy must be an IP address or a network in CIDR notation")
 
 // ErrInconsistentTraceParameters indicates that the trace-endpoint parameter is set while telemetry is disabled.
 var ErrInconsistentTraceParameters = errors.New("trace-endpoint parameter is set, but telemetry is disabled")
@@ -104,6 +109,7 @@ type ServerConfig struct {
 	HeadersFiles      *MultiStringValue
 	TryFiles          *MultiStringValue
 	WafCfg            *MultiStringValue
+	TrustedProxies    *MultiStringValue
 	InstrumentPort    string
 	InstrumentAddress string
 	EnableTelemetry   bool
@@ -117,12 +123,13 @@ type ServerConfig struct {
 // setupFlags defines and parses all command line flags.
 func setupFlags() ServerConfig {
 	config := ServerConfig{
-		ClientCAs:    &MultiStringValue{},
-		AcmeDomains:  &MultiStringValue{},
-		Headers:      &MultiStringValue{},
-		HeadersFiles: &MultiStringValue{},
-		TryFiles:     &MultiStringValue{},
-		WafCfg:       &MultiStringValue{},
+		ClientCAs:      &MultiStringValue{},
+		AcmeDomains:    &MultiStringValue{},
+		Headers:        &MultiStringValue{},
+		HeadersFiles:   &MultiStringValue{},
+		TryFiles:       &MultiStringValue{},
+		WafCfg:         &MultiStringValue{},
+		TrustedProxies: &MultiStringValue{},
 	}
 
 	flag.StringVar(&config.RootPath, "root", "/www", "root directory for webserver")
@@ -141,6 +148,8 @@ func setupFlags() ServerConfig {
 	flag.Var(config.HeadersFiles, "headerfile", "file containing additional HTTP headers")
 	flag.Var(config.TryFiles, "tryfile", "always try to load file expression first")
 	flag.Var(config.WafCfg, "wafcfg", "waf configuration file")
+	flag.Var(config.TrustedProxies, "trustedproxy",
+		"trusted proxy address or network, whose X-Forwarded-For header is used to log the client IP")
 	flag.StringVar(&config.InstrumentPort, "iport", "8081", "port to listen on for instrumentation")
 	flag.StringVar(&config.InstrumentAddress, "iaddress", "", "address to listen on for instrumentation")
 	flag.BoolVar(&config.EnableTelemetry, "telemetry", true, "enable telemetry support")
@@ -153,6 +162,29 @@ func setupFlags() ServerConfig {
 	flag.Parse()
 
 	return config
+}
+
+// parseTrustedProxies converts the given IP addresses and networks in CIDR notation to prefixes.
+// A single IP address is converted to a prefix containing only this address.
+func parseTrustedProxies(proxies []string) ([]netip.Prefix, error) {
+	result := make([]netip.Prefix, 0, len(proxies))
+
+	for _, proxy := range proxies {
+		if prefix, err := netip.ParsePrefix(proxy); err == nil {
+			result = append(result, prefix.Masked())
+			continue
+		}
+
+		addr, err := netip.ParseAddr(proxy)
+
+		if err != nil {
+			return nil, fmt.Errorf("%w: %q", ErrInvalidTrustedProxy, proxy)
+		}
+
+		result = append(result, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+
+	return result, nil
 }
 
 func checkConfigConsistency(config ServerConfig) error {
@@ -221,7 +253,8 @@ func generateFileHandler(
 	indexEnabled bool,
 	additionalHeaders [][2]string,
 	tryFiles []string,
-	wafCfg []string) (http.Handler, func(), error) {
+	wafCfg []string,
+	trustedProxies []netip.Prefix) (http.Handler, func(), error) {
 
 	mwStack := make([]defs.Middleware, 0, 4)
 
@@ -236,7 +269,7 @@ func generateFileHandler(
 	}
 
 	if len(wafCfg) > 0 {
-		wafMW, wafMWErr := wafMiddleware(wafCfg)
+		wafMW, wafMWErr := wafMiddleware(wafCfg, trustedProxies)
 
 		if wafMWErr != nil {
 			if err := root.Close(); err != nil {
@@ -261,11 +294,20 @@ func generateFileHandler(
 		return nil, func() {}, fmt.Errorf("could not get StatFS from RootFS: %w", ErrConversion)
 	}
 
+	accessLogOptions := []func(*accesslog.Handler) error{
+		accesslog.WithStandardLogs(),
+		accesslog.WithFields(traceIDField{}),
+	}
+
+	if len(trustedProxies) > 0 {
+		accessLogOptions = append(accessLogOptions, accesslog.WithFields(field.ClientIP(trustedProxies)))
+	}
+
 	mwStack = append(mwStack,
 		// handlers that see the basePath prefix
 		addHeaders(additionalHeaders),
 		helper.Must(correlation.New()),
-		helper.Must(accesslog.New(accesslog.WithStandardLogs())),
+		helper.Must(accesslog.New(accessLogOptions...)),
 		func(next http.Handler) http.Handler {
 			return http.StripPrefix(basePath, next)
 		},
@@ -345,6 +387,13 @@ func run(signalShutdown context.Context) int {
 
 	if err := checkConfigConsistency(config); err != nil {
 		slog.Error("invalid configuration", slog.String("error", err.Error()))
+		return 1
+	}
+
+	trustedProxies, trustedProxiesErr := parseTrustedProxies(*config.TrustedProxies)
+
+	if trustedProxiesErr != nil {
+		slog.Error("invalid configuration", slog.String("error", trustedProxiesErr.Error()))
 		return 1
 	}
 
@@ -438,7 +487,8 @@ func run(signalShutdown context.Context) int {
 		config.IndexEnabled,
 		append(headerParamToHeaders(*config.Headers), headers...),
 		*config.TryFiles,
-		*config.WafCfg)
+		*config.WafCfg,
+		trustedProxies)
 
 	if handlerErr != nil {
 		slog.Error("could not generate file handlers", slog.String("error", handlerErr.Error()))

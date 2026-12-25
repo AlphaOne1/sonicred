@@ -681,6 +681,7 @@ func BenchmarkHandler(b *testing.B) {
 		true,
 		nil,
 		nil,
+		nil,
 		nil)
 
 	if fileHandlerErr != nil {
@@ -725,6 +726,7 @@ func sonicMainHandlerTest(t *testing.T, uri string, method string, header string
 		"/",
 		"testroot/",
 		true,
+		nil,
 		nil,
 		nil,
 		nil)

@@ -24,6 +24,7 @@ ${EXEC_PREFIX} \- Small, secure static file server.
 [\-headerfile file]
 [\-tryfile fileexpr]
 [\-wafcfg fileglob]
+[\-trustedproxy network]
 [\-iport number]
 [\-iaddress address]
 [\-telemetry {true,false}]
@@ -95,6 +96,10 @@ Always try to load given file expression first. This option may be repeated.
 .TP
 .I \-wafcfg fileglob
 Add a Web Application Firewall configuration file. This option may be repeated.
+.TP
+.I \-trustedproxy network
+Add a trusted proxy, given as IP address or network in CIDR notation. For requests from trusted proxies,
+the client IP is taken from the X-Forwarded-For header and logged. This option may be repeated.
 .TP
 .I \-iport number
 Set the listen port for telemetry requests. Defaults to

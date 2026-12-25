@@ -20,32 +20,7 @@ import (
 	"github.com/AlphaOne1/midgard/helper"
 
 	"github.com/AlphaOne1/sonicred/utils"
-
-	"github.com/corazawaf/coraza/v3"
-	corhttp "github.com/corazawaf/coraza/v3/http"
 )
-
-// wafMiddleware generates the web application firewall middleware.
-func wafMiddleware(configs []string) (func(http.Handler) http.Handler, error) {
-	wafConfig := coraza.NewWAFConfig()
-
-	for _, config := range configs {
-		slog.Info("adding waf configuration", slog.String("config", config))
-		wafConfig = wafConfig.WithDirectivesFromFile(config)
-	}
-
-	// First, we initialize our waf and our seclang parser
-	waf, wafErr := coraza.NewWAF(wafConfig)
-
-	// Now we parse our rules
-	if wafErr != nil {
-		return nil, fmt.Errorf("could not initialize waf %w", wafErr)
-	}
-
-	return func(next http.Handler) http.Handler {
-		return corhttp.WrapHandler(waf, next)
-	}, nil
-}
 
 // headerParamToHeaders takes additional headers in the form of curl, e.g., "Content-Type: application/json",
 // and generates key-value pairs of them.

@@ -24,6 +24,7 @@ ${EXEC_PREFIX} \- Kleiner, sicherer statischer Dateiserver.
 [\-headerfile datei]
 [\-tryfile dateiausdruck]
 [\-wafcfg dateiglob]
+[\-trustedproxy netz]
 [\-iport nummer]
 [\-iaddress adresse]
 [\-telemetry {true,false}]
@@ -96,6 +97,11 @@ Versucht immer, den angegebenen Dateiausdruck zuerst zu laden. Diese Option darf
 .TP
 .I \-wafcfg dateiglob
 Fügt die Konfiguration für die Web Application Firewall hinzu. Diese Option darf mehrfach angegeben werden.
+.TP
+.I \-trustedproxy netz
+Fügt einen vertrauenswürdigen Proxy hinzu, angegeben als IP-Adresse oder Netz in CIDR-Notation. Bei Anfragen
+von vertrauenswürdigen Proxies wird die Client-IP aus dem X-Forwarded-For-Header ermittelt und geloggt.
+Diese Option darf mehrfach angegeben werden.
 .TP
 .I \-iport nummer
 Setzt den eingehenden Port für Telemetrieanfragen. Standardmäßig auf

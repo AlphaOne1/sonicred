@@ -170,6 +170,7 @@ Getting Started
 | -headerfile     \<file\>     | file containing additional headers                 | n/a               | &check;  |
 | -tryfile        \<fileexp\>  | always try to load file expression first           | n/a               | &check;  |
 | -wafcfg         \<fileglob\> | configuration for Web Application Firewall         | n/a               | &check;  |
+| -trustedproxy   \<network\>  | trusted proxy (IP or CIDR) for client IP logging   | n/a               | &check;  |
 | -iport          \<port\>     | port to listen on for telemetry requests           | `8081`            |          |
 | -iaddress       \<address\>  | address to listen on for telemetry requests        | all               |          |
 | -telemetry      {true,false} | enable/disable telemetry support                   | `true`            |          |
@@ -360,6 +361,54 @@ There is also extensive documentation on how to write new rules.
 
 If *SonicRed* is started using the Web Application Firewall, it needs a writable space under `/tmp`.
 Currently, as little as 2 MiB are completely sufficient for the core ruleset and its basic configuration.
+
+Requests rejected by the Web Application Firewall are logged on level `warn` with the message
+`waf rejected request`, containing the status code, the client, method, path and the matched rules
+(`id` and `message`). Only rules marked for logging are listed, so a rejecting rule with `nolog` does not
+appear. On log level `debug`, every matched rule is logged as `waf rule matched`, with the client, method
+and path of the request and the log data of the rule. This also shows matches of requests that are not
+rejected, e.g. below the anomaly threshold of the core ruleset. If telemetry is enabled, both messages and
+the access log contain the `trace_id` of the request, relating them to each other and to the trace of the
+request, also if the logs are not exported via OpenTelemetry.
+
+Whether a rule is logged is decided by its `log` or `nolog` action. Rules without either inherit the setting
+from `SecDefaultAction` of their phase; the example configuration of the core ruleset sets `log` there, so its
+detection rules and the blocking rules (e.g. 949110, `Inbound Anomaly Score Exceeded`) are logged. The action
+of already loaded rules can be changed without editing them, using `SecRuleUpdateActionById` in a file that
+is loaded after the rules, e.g. `/etc/crs4/local-after.conf`:
+
+```
+# log the rules 1002 and 1100 to 1199, even if they are marked with nolog
+SecRuleUpdateActionById 1002 "log"
+SecRuleUpdateActionById 1100-1199 "log"
+```
+
+```sh
+./sonicred-linux-amd64 -root testroot/                  \
+                       -wafcfg /etc/crs4/crs-setup.conf \
+                       -wafcfg /etc/crs4/rules/\*.conf  \
+                       -wafcfg /etc/crs4/local-after.conf
+```
+
+A rejected request is then logged like this (JSON log style):
+
+```json
+{"time":"...","level":"WARN","msg":"waf rejected request","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736",
+ "status":403,"client":"192.0.2.1:52144",
+ "method":"GET","path":"/","rules":[{"id":942100,"message":"SQL Injection Attack Detected via libinjection"},
+ {"id":949110,"message":"Inbound Anomaly Score Exceeded (Total Score: 5)"}]}
+```
+
+Trusted Proxies
+---------------
+
+If *SonicRed* runs behind reverse proxies, e.g. a Kubernetes ingress, the client address of a request is
+the address of the last proxy. Using the `-trustedproxy` parameter, the addresses or networks of the proxies
+can be given, e.g. `-trustedproxy 10.0.0.0/8 -trustedproxy 192.0.2.1`. For requests from a trusted proxy,
+the actual client IP is then determined from the `X-Forwarded-For` header and logged as `client_ip` in the
+access log and the log messages of the Web Application Firewall. The chain in the header is walked from
+right to left, skipping trusted proxies; all proxies in front of *SonicRed* have to be trusted. The client
+IP is only used for logging, the Web Application Firewall still sees the address of the proxy.
 
 Docker Usage
 ------------

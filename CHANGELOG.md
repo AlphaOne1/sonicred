@@ -8,6 +8,12 @@ Release 1.13.0
 - dependency updates
 - adapted access log to midgard 0.4.0: **Breaking:** the access log key `target` was
   renamed to `path`; additionally the W3C trace context is logged as `headers.traceparent`
+  and the trace ID of the request as `trace_id`
+- requests rejected by the Web Application Firewall are logged as `waf rejected request` with the
+  matched rules; matched rules are logged on debug level with client, method and path; both
+  contain the trace ID of the request
+- added `-trustedproxy` parameter to log the client IP from the `X-Forwarded-For` header of
+  requests from trusted proxies as `client_ip`
 
 Release 1.12.2
 ==============
