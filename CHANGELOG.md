@@ -17,7 +17,10 @@ Release 1.13.0
 - the helm chart supports `trustedProxies` and `extraArgs` to pass command line arguments
 - added `make update-webassets` and a weekly workflow to update the web assets of the example
   documentation site, as Dependabot cannot update them
-- the parent directory link of the directory listing ends with a slash, avoiding a redirect
+- the parent directory and subdirectory links of the directory listing end with a slash, avoiding a redirect
+- fixed an endless redirect loop for the try-file `index.html` given without leading slash
+- continuation lines in header files may also start with a tab
+- `OTEL_PROPAGATORS=none` disables the trace context propagation, as defined by OpenTelemetry
 
 Release 1.12.2
 ==============

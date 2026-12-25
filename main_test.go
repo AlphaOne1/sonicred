@@ -255,6 +255,7 @@ func TestSonicMain(t *testing.T) {
 	result := finalizeMain(t, afterTimer, mainReturn)
 
 	slog.Info("main returned", slog.Int("result", result))
+	assert.Equal(t, 0, result, "main should exit with 0 after a graceful shutdown")
 }
 
 func TestSonicMainTLS(t *testing.T) {
@@ -336,6 +337,7 @@ func TestSonicMainTLS(t *testing.T) {
 	result := finalizeMain(t, afterTimer, mainReturn)
 
 	slog.Info("main returned", slog.Int("result", result))
+	assert.Equal(t, 0, result, "main should exit with 0 after a graceful shutdown")
 
 	_ = os.Remove(certFile)
 	_ = os.Remove(keyFile)

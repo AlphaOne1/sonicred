@@ -172,7 +172,7 @@ func SetupOTelSDK(
 
 // newPropagator creates a composite propagator based on the environment variable OTEL_PROPAGATORS. Supported
 // propagators depend on the Go OpenTelemetry implementation and are currently limited to TraceContext and Baggage.
-// If none is given, defaults to TraceContext and Baggage together.
+// If none is given, defaults to TraceContext and Baggage together. The value none disables the propagation.
 //
 // Environment variable processing:
 // manual:
@@ -181,20 +181,32 @@ func SetupOTelSDK(
 //nolint:ireturn // the result is an interface, no choice here
 func newPropagator(log *slog.Logger) propagation.TextMapPropagator {
 	propagators := make([]propagation.TextMapPropagator, 0, 2)
+	disabled := false
 
 	if envPropagators := os.Getenv("OTEL_PROPAGATORS"); envPropagators != "" {
-		for p := range strings.SplitSeq(envPropagators, ",") {
-			p = strings.TrimSpace(p)
+		for name := range strings.SplitSeq(envPropagators, ",") {
+			name = strings.TrimSpace(name)
 
-			switch p {
+			switch name {
+			case OTLPExporterNone:
+				disabled = true
 			case "baggage":
 				propagators = append(propagators, propagation.Baggage{})
 			case "tracecontext":
 				propagators = append(propagators, propagation.TraceContext{})
 			default:
-				log.Warn("unsupported propagator in OTEL_PROPAGATORS", slog.String("name", p))
+				log.Warn("unsupported propagator in OTEL_PROPAGATORS", slog.String("name", name))
 			}
 		}
+	}
+
+	if disabled {
+		if len(propagators) > 0 {
+			log.Warn("OTEL_PROPAGATORS contains none together with other propagators, propagation is disabled")
+		}
+
+		// a composite of no propagators neither extracts nor injects anything
+		return propagation.NewCompositeTextMapPropagator()
 	}
 
 	if len(propagators) == 0 {

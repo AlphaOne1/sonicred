@@ -56,6 +56,37 @@ func TestCleanRequestPath(t *testing.T) {
 	}
 }
 
+func TestTindent(t *testing.T) {
+	t.Parallel()
+
+	const (
+		twoLines = "a\nb"
+	)
+
+	tests := []struct {
+		numTabs int
+		lines   string
+		want    string
+	}{
+		{numTabs: 0, lines: twoLines, want: twoLines},
+		{numTabs: -1, lines: twoLines, want: twoLines},
+		{numTabs: 1, lines: "a", want: "\ta"},
+		{numTabs: 2, lines: "a\nb\n", want: "\t\ta\n\t\tb\n"},
+		{numTabs: 1, lines: "a\n\nb", want: "\ta\n\n\tb"},
+		{numTabs: 1, lines: "", want: ""},
+	}
+
+	for i, test := range tests {
+		t.Run(fmt.Sprintf("TestTindent-%d", i), func(t *testing.T) {
+			t.Parallel()
+
+			if got := dirindex.Ttindent(test.numTabs, test.lines); got != test.want {
+				t.Errorf("got %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestHasIndexFile(t *testing.T) {
 	t.Parallel()
 
@@ -203,8 +234,8 @@ func TestCollectDirectoryEntries(t *testing.T) {
 			want: []string{
 				"<title> / </title>",
 				`<h1> <span class="icon" aria-hidden="true">📂</span> / </h1>`,
-				`<td><em><a href="/noIndex"> <span class="icon" aria-hidden="true">📁</span> noIndex/ </a></em></td>`,
-				`<td><em><a href="/withIndex"> <span class="icon" aria-hidden="true">📁</span> withIndex/ </a></em></td>`,
+				`<td><em><a href="/noIndex/"> <span class="icon" aria-hidden="true">📁</span> noIndex/ </a></em></td>`,
+				`<td><em><a href="/withIndex/"> <span class="icon" aria-hidden="true">📁</span> withIndex/ </a></em></td>`,
 			},
 			wantStatus: http.StatusOK,
 		},

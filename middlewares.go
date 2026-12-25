@@ -35,7 +35,7 @@ func headerParamToHeaders(param []string) [][2]string {
 			s = append(s, "")
 		}
 
-		// we cut just one " " as this is often seen after colon after the header key
+		// surrounding whitespace is not part of a header value (RFC 9110, section 5.5), so it is removed completely
 		headers = append(headers, [2]string{s[0], strings.TrimSpace(s[1])})
 	}
 
@@ -92,9 +92,10 @@ func parseHeaderLines(reader io.Reader) ([]string, error) {
 			continue
 		}
 
-		// Handle multi-line header content
-		if strings.HasPrefix(line, " ") && len(lines) > 0 {
-			lines[len(lines)-1] = lines[len(lines)-1] + "\n" + strings.TrimSpace(line)
+		// Handle multi-line header content, continuation lines start with a space or a tab. As header values cannot
+		// contain line breaks, the lines are joined with a space, like receivers do with folded header lines.
+		if (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")) && len(lines) > 0 {
+			lines[len(lines)-1] = lines[len(lines)-1] + " " + strings.TrimSpace(line)
 			continue
 		}
 
@@ -133,8 +134,9 @@ func preprocessTryFiles(tries []string) []string {
 	for _, tryFile := range tries {
 		slog.Info("registering try-files", slog.String("pattern", tryFile))
 
-		// preventing endless loops due to file handlers redirecting /index.html to /
-		if strings.HasSuffix(tryFile, "/index.html") {
+		// preventing endless loops due to file handlers redirecting /index.html to /, also for index.html given
+		// without leading /, as the result is used as request path as well
+		if tryFile == "index.html" || strings.HasSuffix(tryFile, "/index.html") {
 			tryFile = tryFile[:len(tryFile)-len("index.html")]
 		}
 

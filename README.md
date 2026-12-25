@@ -310,8 +310,10 @@ The file should be formatted as follows:
 
 ```text
 <HeaderKey>: <HeaderValue>
- <nextLine, if multi-line, starts with space>
+ <nextLine, if multi-line, starts with space or tab>
 ```
+
+Lines starting with `#` are comments.
 
 Headers can be specified multiple times, with the last entry taking precedence.
 *SonicRed* sets the `Server` header to its name and version.
