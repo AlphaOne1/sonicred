@@ -1,0 +1,101 @@
+# SPDX-FileCopyrightText: 2026 The SonicRed contributors.
+# SPDX-License-Identifier: MPL-2.0
+
+# Updates the third party web assets of the example documentation site (see make update-webassets)
+# and opens or updates a pull request with the changes. Dependabot cannot update them, as they are
+# referenced by URL in the Dockerfile and docker_root/index.html, together with their checksums.
+
+name: Update Web Assets
+
+on:
+    schedule:
+      - cron: '23 4 * * 1'
+    workflow_dispatch: {}
+
+concurrency:
+    group: ${{ github.workflow }}
+    cancel-in-progress: false
+
+# Declare default permissions as read-only.
+permissions: read-all
+
+jobs:
+    UpdateWebAssets:
+        runs-on: ubuntu-latest
+        permissions:
+            # push the update branch
+            contents: write
+            # open or update the pull request
+            pull-requests: write
+        env:
+            BRANCH: update-webassets
+        steps:
+          - name: Harden Runner
+            uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+            with:
+                egress-policy: audit
+
+          - name: Checkout
+            uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            with:
+                fetch-depth: 1
+
+          # same Go version as the release builds: minor version from go.mod with the latest patch release
+          - name: Determine Go Version
+            id: gover
+            uses: ./.github/actions/go-version
+
+          - name: Install Go
+            uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+            with:
+                go-version: ${{ steps.gover.outputs.version }}
+                check-latest: true
+
+          - name: Update web assets
+            id: update
+            run: |
+                set -euo pipefail
+
+                make -s update-webassets > "$RUNNER_TEMP/changes.md"
+
+                if [ -s "$RUNNER_TEMP/changes.md" ]
+                then
+                    echo "changed=true" >> "$GITHUB_OUTPUT"
+                    cat "$RUNNER_TEMP/changes.md" >> "$GITHUB_STEP_SUMMARY"
+                else
+                    echo "changed=false" >> "$GITHUB_OUTPUT"
+                    echo "All web assets are up to date." >> "$GITHUB_STEP_SUMMARY"
+                fi
+
+          - name: Create or update pull request
+            if: steps.update.outputs.changed == 'true'
+            env:
+                GH_TOKEN: ${{ github.token }}
+            run: |
+                set -euo pipefail
+
+                title="Upgrade: Bump web assets of the example documentation site"
+
+                {
+                    echo "Updates the third party web assets of the example documentation site:"
+                    echo
+                    cat "$RUNNER_TEMP/changes.md"
+                    echo
+                    echo "Versions and checksums were updated by \`make update-webassets\`, the downloads were"
+                    echo "verified against the SRI hashes published by cdnjs. Please check the release notes"
+                    echo "of the libraries for breaking changes, especially on major version updates."
+                } > "$RUNNER_TEMP/body.md"
+
+                git config user.name  "github-actions[bot]"
+                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+                git switch -C "$BRANCH"
+                git commit -a -s -m "$title" -m "$(cat "$RUNNER_TEMP/changes.md")"
+                git push --force origin "$BRANCH"
+
+                if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]
+                then
+                    gh pr edit "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+                else
+                    gh pr create --base master --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+                fi

@@ -56,6 +56,37 @@ func TestCleanRequestPath(t *testing.T) {
 	}
 }
 
+func TestTindent(t *testing.T) {
+	t.Parallel()
+
+	const (
+		twoLines = "a\nb"
+	)
+
+	tests := []struct {
+		numTabs int
+		lines   string
+		want    string
+	}{
+		{numTabs: 0, lines: twoLines, want: twoLines},
+		{numTabs: -1, lines: twoLines, want: twoLines},
+		{numTabs: 1, lines: "a", want: "\ta"},
+		{numTabs: 2, lines: "a\nb\n", want: "\t\ta\n\t\tb\n"},
+		{numTabs: 1, lines: "a\n\nb", want: "\ta\n\n\tb"},
+		{numTabs: 1, lines: "", want: ""},
+	}
+
+	for i, test := range tests {
+		t.Run(fmt.Sprintf("TestTindent-%d", i), func(t *testing.T) {
+			t.Parallel()
+
+			if got := dirindex.Ttindent(test.numTabs, test.lines); got != test.want {
+				t.Errorf("got %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestHasIndexFile(t *testing.T) {
 	t.Parallel()
 
@@ -102,8 +133,11 @@ func TestHasIndexFile(t *testing.T) {
 //	|  +--"file.html"
 //	|  '--"link.html"
 //	|
+//	+--"locked" (entries not readable)
+//	|
 //	+--"spe#cial"
 //	|  |
+//	|  +--"nested"
 //	|  '--"a?b%20c.txt"
 //	|
 //	'--"withIndex"
@@ -128,6 +162,15 @@ func indexCreateFS(t *testing.T) (*os.Root, string) {
 	}
 
 	if err := tmpFS.Mkdir("spe#cial", 0755); err != nil {
+		t.Fatalf("could not create directory: %v", err)
+	}
+
+	if err := tmpFS.Mkdir("spe#cial/nested", 0755); err != nil {
+		t.Fatalf("could not create directory: %v", err)
+	}
+
+	// readable for stat, but its entries cannot be read
+	if err := tmpFS.Mkdir("locked", 0o300); err != nil {
 		t.Fatalf("could not create directory: %v", err)
 	}
 
@@ -183,6 +226,7 @@ func TestCollectDirectoryEntries(t *testing.T) {
 		want         []string
 		dontWant     []string
 		wantStatus   int
+		nonRoot      bool // needs a non-root user, as root can read unreadable directories
 	}{
 		{
 			path:         "/?lang=en",
@@ -190,8 +234,8 @@ func TestCollectDirectoryEntries(t *testing.T) {
 			want: []string{
 				"<title> / </title>",
 				`<h1> <span class="icon" aria-hidden="true">📂</span> / </h1>`,
-				`<td><em><a href="/noIndex"> <span class="icon" aria-hidden="true">📁</span> noIndex/ </a></em></td>`,
-				`<td><em><a href="/withIndex"> <span class="icon" aria-hidden="true">📁</span> withIndex/ </a></em></td>`,
+				`<td><em><a href="/noIndex/"> <span class="icon" aria-hidden="true">📁</span> noIndex/ </a></em></td>`,
+				`<td><em><a href="/withIndex/"> <span class="icon" aria-hidden="true">📁</span> withIndex/ </a></em></td>`,
 			},
 			wantStatus: http.StatusOK,
 		},
@@ -257,6 +301,21 @@ func TestCollectDirectoryEntries(t *testing.T) {
 			indexEnabled: true,
 			wantStatus:   http.StatusNotFound,
 		},
+		{
+			path:         "/spe%23cial/nested?lang=en",
+			indexEnabled: true,
+			want: []string{
+				"<title> /spe#cial/nested </title>",
+				`<td><a href="/spe%23cial/"> .. </a></td>`,
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			path:         "/locked",
+			indexEnabled: true,
+			nonRoot:      true,
+			wantStatus:   http.StatusInternalServerError,
+		},
 	}
 
 	indexFS, indexDirName := indexCreateFS(t)
@@ -274,6 +333,10 @@ func TestCollectDirectoryEntries(t *testing.T) {
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("TestCollectDirectoryEntries-%d", testNum), func(t *testing.T) {
 			t.Parallel()
+
+			if test.nonRoot && os.Geteuid() == 0 {
+				t.Skip("root can read unreadable directories")
+			}
 
 			testHandler := midgard.StackMiddlewareHandler(
 				[]defs.Middleware{
@@ -331,6 +394,7 @@ func TestLanguageSelection(t *testing.T) {
 		{basePath: "/", path: "/", acceptLanguage: "xx-YY", wantLanguage: "en"},
 		{basePath: "/", path: "/?lang=de-ch", acceptLanguage: "fr", wantLanguage: "de-CH"},
 		{basePath: "/", path: "/?lang=xx", acceptLanguage: "es", wantLanguage: "es"},
+		{basePath: "/files/", path: "/", acceptLanguage: "it", wantLanguage: "it"},
 	}
 
 	indexFS, indexDirName := indexCreateFS(t)

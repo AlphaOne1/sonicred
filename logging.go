@@ -4,10 +4,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 var errLogConfig = errors.New("invalid log configuration")
@@ -47,4 +51,47 @@ func setupLogging(logLevel string, logStyle string) error {
 	}
 
 	return nil
+}
+
+// traceAttrs returns the trace ID of the span in ctx as log attribute, so that the log lines of a
+// request can be related to each other and to its trace, also if they are not exported via OpenTelemetry.
+// Without a valid span, e.g. with telemetry disabled, no attribute is returned.
+func traceAttrs(ctx context.Context) []slog.Attr {
+	spanContext := trace.SpanContextFromContext(ctx)
+
+	if !spanContext.HasTraceID() {
+		return nil
+	}
+
+	return []slog.Attr{slog.String("trace_id", spanContext.TraceID().String())}
+}
+
+// traceIDField is an access log field containing the trace ID of the request as trace_id.
+// Without a valid span, e.g. with telemetry disabled, the field is omitted.
+type traceIDField struct{}
+
+// Key returns the key the field is logged with.
+func (traceIDField) Key() string {
+	return "trace_id"
+}
+
+// Group returns the top level as group of the field.
+func (traceIDField) Group() []string {
+	return nil
+}
+
+// Value returns the trace ID of the span in the request context.
+func (traceIDField) Value(r *http.Request) (slog.Value, bool) {
+	spanContext := trace.SpanContextFromContext(r.Context())
+
+	if !spanContext.HasTraceID() {
+		return slog.Value{}, false
+	}
+
+	return slog.StringValue(spanContext.TraceID().String()), true
+}
+
+// Validate reports the field as valid, as it has no configuration.
+func (traceIDField) Validate() bool {
+	return true
 }

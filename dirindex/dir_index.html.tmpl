@@ -51,7 +51,7 @@ SPDX-License-Identifier: MPL-2.0
 			{{- $dirPrefix := .DirectoryPrefix -}}
 			{{- range .Entries -}}
 			{{- $fi := .Info }}
-			<tr>{{ if $fi.IsDir -}}	<td><em><a href="{{ pathEscape $dirPrefix }}/{{ pathEscape .Name }}"> <span class="icon" aria-hidden="true">📁</span> {{ .Name }}/ </a></em></td>
+			<tr>{{ if $fi.IsDir -}}	<td><em><a href="{{ pathEscape $dirPrefix }}/{{ pathEscape .Name }}/"> <span class="icon" aria-hidden="true">📁</span> {{ .Name }}/ </a></em></td>
 				{{- else if gt (len .LinkTarget) 0 -}}
 					{{- if eq (slice .LinkTarget 0 1) "/" -}}
 									<td><a href="{{ pathEscape .LinkTarget }}"> <span class="icon" aria-hidden="true">🔗</span> {{ .Name }} &rarr; {{ .LinkTarget }} </a></td>

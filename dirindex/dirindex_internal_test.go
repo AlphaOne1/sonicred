@@ -7,4 +7,5 @@ package dirindex
 var (
 	ThasIndexFile     = hasIndexFile
 	TcleanRequestPath = cleanRequestPath
+	Ttindent          = tindent
 )

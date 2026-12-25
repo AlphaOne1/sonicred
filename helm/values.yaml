@@ -122,6 +122,21 @@ autoscaling:
     targetCPUUtilizationPercentage: 80
     # targetMemoryUtilizationPercentage: 80
 
+# Trusted proxies, given as IP addresses or networks in CIDR notation. For requests from these proxies,
+# the client IP is taken from the X-Forwarded-For header and logged as client_ip. Usually this is the
+# network of the ingress controller, e.g. the pod network of the cluster. All proxies in front of
+# SonicRed have to be listed, e.g. also a load balancer in front of the ingress controller.
+trustedProxies: []
+# - 10.0.0.0/8
+# - 192.0.2.1
+
+# Additional command line arguments for SonicRed, appended after the arguments generated from other
+# values, e.g. trustedProxies. For parameters that may be given only once, the last occurrence wins.
+extraArgs: []
+# - -log=debug
+# - -tryfile=$uri
+# - -tryfile=/
+
 # Size limit of the emptyDir mounted on /tmp. As the root filesystem is read-only,
 # this is the only writable location, used e.g. by the WAF and the certificate cache.
 tmpSizeLimit: 8Mi

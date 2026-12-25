@@ -24,6 +24,7 @@ ${EXEC_PREFIX} \- Pequeño servidor seguro de archivos estáticos.
 [\-headerfile archivo]
 [\-tryfile archivoexpr]
 [\-wafcfg archivoglob]
+[\-trustedproxy red]
 [\-iport número]
 [\-iaddress dirección]
 [\-telemetry {true,false}]
@@ -97,6 +98,11 @@ Siempre intenta cargar primero la expresión de archivo dada; se puede indicar v
 .TP
 .I \-wafcfg archivoglob
 Añade el archivo de configuración del Firewall de Aplicaciones Web; se puede indicar varias veces.
+.TP
+.I \-trustedproxy red
+Añade un proxy de confianza, indicado como dirección IP o red en notación CIDR. En las solicitudes de proxies
+de confianza, la IP del cliente se obtiene de la cabecera X-Forwarded-For y se registra; se puede indicar
+varias veces.
 .TP
 .I \-iport número
 Establece el puerto de escucha para las solicitudes de telemetría. Por defecto en

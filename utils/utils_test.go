@@ -5,9 +5,11 @@ package utils_test
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlphaOne1/sonicred/utils"
 )
@@ -45,6 +47,21 @@ func TestParseLanguageHeader(t *testing.T) {
 				{Lang: "en", Variant: "en", Pref: 0.1},
 			},
 		},
+		{
+			// spaces are ignored, invalid entries and weights are skipped
+			in: "fr ; q=0.8, de;q=1.5, en;q=abc, -x, es;q=1.0",
+			want: []utils.LangPref{
+				{Lang: "es", Variant: "es", Pref: 1},
+				{Lang: "fr", Variant: "fr", Pref: 0.8},
+			},
+		},
+		{
+			in: "zh-Hant-TW;q=0.9,*;q=0.1",
+			want: []utils.LangPref{
+				{Lang: "zh", Variant: "zh-Hant-TW", Pref: 0.9},
+				{Lang: "", Variant: "*", Pref: 0.1},
+			},
+		},
 	}
 
 	for i, test := range tests {
@@ -75,6 +92,23 @@ func TestCutLog(t *testing.T) {
 			in:   "test",
 			want: "test",
 		},
+		{
+			in:   "",
+			want: "",
+		},
+		{
+			in:   strings.Repeat("a", 64),
+			want: strings.Repeat("a", 64),
+		},
+		{
+			in:   strings.Repeat("a", 65),
+			want: strings.Repeat("a", 61) + "...",
+		},
+		{
+			// counted in characters, not bytes, multibyte characters are not split
+			in:   strings.Repeat("ä", 65),
+			want: strings.Repeat("ä", 61) + "...",
+		},
 	}
 
 	for i, test := range tests {
@@ -87,5 +121,31 @@ func TestCutLog(t *testing.T) {
 				t.Errorf("got %s, want %s", got, test.want)
 			}
 		})
+	}
+}
+
+func TestExecutableTime(t *testing.T) {
+	t.Parallel()
+
+	exe, err := os.Executable()
+
+	if err != nil {
+		t.Fatalf("could not determine executable: %v", err)
+	}
+
+	info, err := os.Stat(exe)
+
+	if err != nil {
+		t.Fatalf("could not stat executable: %v", err)
+	}
+
+	got := utils.ExecutableTime()
+
+	if want := info.ModTime().Format(time.RFC3339); got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+
+	if _, err := time.Parse(time.RFC3339, got); err != nil {
+		t.Errorf("result %q is not RFC3339: %v", got, err)
 	}
 }

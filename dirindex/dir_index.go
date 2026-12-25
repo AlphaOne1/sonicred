@@ -287,9 +287,10 @@ func buildDirectoryListingParams(urlPath, basePath string, entries []FileEntry, 
 	if urlPath != "." {
 		parentDir := basePath
 
-		if idx := strings.LastIndex(urlPath, "/"); idx >= 0 {
-			// we want the trailing / here, makes clear that it is a directory
-			parentDir = path.Join(basePath, urlPath[:idx+1])
+		if dir, _, found := strings.CutLast(urlPath, "/"); found {
+			// we want the trailing / here, makes clear that it is a directory and avoids a redirect,
+			// path.Join removes it, so it is appended afterwards
+			parentDir = path.Join(basePath, dir) + "/"
 		}
 
 		params["ParentDirectory"] = parentDir

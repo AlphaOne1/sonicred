@@ -17,6 +17,7 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -193,6 +194,8 @@ func TestSonicMain(t *testing.T) {
 		t.Skip("windows not supported yet")
 	}
 
+	port := freePort(t)
+
 	afterTimer, mainReturn := startMain(t,
 		"sonicred",
 		"-root", "./testroot",
@@ -201,8 +204,10 @@ func TestSonicMain(t *testing.T) {
 		"-headerfile", "testroot/testHeaders.conf",
 		"-tryfile", "$uri",
 		"-tryfile", "/index.html",
-		"-address", "localhost",
-		"-iaddress", "localhost",
+		"-address", localAddress,
+		"-port", port,
+		"-iaddress", localAddress,
+		"-iport", freePort(t),
 	)
 
 	couldRequest := false
@@ -211,7 +216,7 @@ func TestSonicMain(t *testing.T) {
 		req, _ := http.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"http://localhost:8080/index.html",
+			"http://"+net.JoinHostPort(localAddress, port)+"/index.html",
 			nil)
 		res, err := http.DefaultClient.Do(req)
 
@@ -255,6 +260,7 @@ func TestSonicMain(t *testing.T) {
 	result := finalizeMain(t, afterTimer, mainReturn)
 
 	slog.Info("main returned", slog.Int("result", result))
+	assert.Equal(t, 0, result, "main should exit with 0 after a graceful shutdown")
 }
 
 func TestSonicMainTLS(t *testing.T) {
@@ -263,6 +269,7 @@ func TestSonicMainTLS(t *testing.T) {
 	}
 
 	certFile, keyFile := generateCertAndKey()
+	port := freePort(t)
 
 	afterTimer, mainReturn := startMain(t,
 		"sonicred",
@@ -274,8 +281,10 @@ func TestSonicMainTLS(t *testing.T) {
 		"-headerfile", "testroot/testHeaders.conf",
 		"-tryfile", "$uri",
 		"-tryfile", "/index.html",
-		"-address", "localhost",
-		"-iaddress", "localhost",
+		"-address", localAddress,
+		"-port", port,
+		"-iaddress", localAddress,
+		"-iport", freePort(t),
 	)
 
 	couldRequest := false
@@ -292,7 +301,7 @@ func TestSonicMainTLS(t *testing.T) {
 		req, _ := http.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"https://localhost:8080/index.html",
+			"https://"+net.JoinHostPort(localAddress, port)+"/index.html",
 			nil)
 		res, err := client.Do(req)
 
@@ -336,6 +345,7 @@ func TestSonicMainTLS(t *testing.T) {
 	result := finalizeMain(t, afterTimer, mainReturn)
 
 	slog.Info("main returned", slog.Int("result", result))
+	assert.Equal(t, 0, result, "main should exit with 0 after a graceful shutdown")
 
 	_ = os.Remove(certFile)
 	_ = os.Remove(keyFile)
@@ -423,6 +433,7 @@ func TestConfigureClientCAs(t *testing.T) {
 		{files: []string{validCA}, wantErr: nil},
 		{files: []string{validCA, invalidCA}, wantErr: errTLSConfig},
 		{files: []string{invalidCA}, wantErr: errTLSConfig},
+		{files: []string{t.TempDir() + "/missing.pem"}, wantErr: os.ErrNotExist},
 	}
 
 	for testNum, test := range tests {
@@ -454,7 +465,7 @@ func TestTLSMinVersion(t *testing.T) {
 	require.NoError(t, certErr)
 	assert.Equal(t, uint16(tls.VersionTLS13), certConfig.MinVersion, "certificate config")
 
-	acmeConfig, acmeErr := generateTLSConfig("", "", []string{"example.com"}, t.TempDir(), "", nil)
+	acmeConfig, acmeErr := generateTLSConfig("", "", []string{exampleDomain}, t.TempDir(), "", nil)
 	require.NoError(t, acmeErr)
 	assert.Equal(t, uint16(tls.VersionTLS13), acmeConfig.MinVersion, "acme config")
 }
@@ -600,9 +611,11 @@ func TestPrepareCertCache(t *testing.T) {
 
 	require.NoError(t, os.Symlink(rootPath, outside+"/linkToRoot"))
 	require.NoError(t, os.Mkdir(outside+"/shared", 0o755))
+	require.NoError(t, os.WriteFile(outside+"/file", nil, 0o600))
 
 	tests := []struct {
 		certCache string
+		root      string // web root directory, rootPath if empty
 		wantErr   error
 	}{
 		{certCache: outside + "/new/cache"},
@@ -610,13 +623,21 @@ func TestPrepareCertCache(t *testing.T) {
 		{certCache: rootPath, wantErr: errCertCache},
 		{certCache: rootPath + "/cache", wantErr: errCertCache},
 		{certCache: outside + "/linkToRoot/cache", wantErr: errCertCache},
+		{certCache: outside + "/other/cache", root: outside + "/missing", wantErr: os.ErrNotExist},
+		{certCache: outside + "/file/cache", wantErr: syscall.ENOTDIR},
 	}
 
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("TestPrepareCertCache-%d", testNum), func(t *testing.T) {
 			t.Parallel()
 
-			certCache, err := prepareCertCache(test.certCache, rootPath)
+			root := test.root
+
+			if root == "" {
+				root = rootPath
+			}
+
+			certCache, err := prepareCertCache(test.certCache, root)
 
 			if test.wantErr != nil {
 				require.ErrorIs(t, err, test.wantErr)
@@ -681,6 +702,7 @@ func BenchmarkHandler(b *testing.B) {
 		true,
 		nil,
 		nil,
+		nil,
 		nil)
 
 	if fileHandlerErr != nil {
@@ -725,6 +747,7 @@ func sonicMainHandlerTest(t *testing.T, uri string, method string, header string
 		"/",
 		"testroot/",
 		true,
+		nil,
 		nil,
 		nil,
 		nil)
@@ -848,6 +871,7 @@ func TestSonicMainHandler(t *testing.T) {
 		{uri: "\xd8", method: "HEAD", header: "0", headerValue: ""},
 		{uri: "0 0", method: "GET", header: "0", headerValue: "0"},
 		{uri: strings.Repeat("0", 256), method: "HEAD", header: "0", headerValue: "0"},
+		{uri: "a//b", method: http.MethodGet, header: "0", headerValue: "0"},
 	}
 
 	for testIndex, test := range tests {

@@ -2,6 +2,26 @@
      SPDX-License-Identifier: MPL-2.0
 -->
 
+Release 1.13.0
+==============
+
+- dependency updates
+- adapted access log to midgard 0.4.0: **Breaking:** the access log key `target` was
+  renamed to `path`; additionally the W3C trace context is logged as `headers.traceparent`
+  and the trace ID of the request as `trace_id`
+- requests rejected by the Web Application Firewall are logged as `waf rejected request` with the
+  matched rules; matched rules are logged on debug level with client, method and path; both
+  contain the trace ID of the request
+- added `-trustedproxy` parameter to log the client IP from the `X-Forwarded-For` header of
+  requests from trusted proxies as `client_ip`
+- the helm chart supports `trustedProxies` and `extraArgs` to pass command line arguments
+- added `make update-webassets` and a weekly workflow to update the web assets of the example
+  documentation site, as Dependabot cannot update them
+- the parent directory and subdirectory links of the directory listing end with a slash, avoiding a redirect
+- fixed an endless redirect loop for the try-file `index.html` given without leading slash
+- continuation lines in header files may also start with a tab
+- `OTEL_PROPAGATORS=none` disables the trace context propagation, as defined by OpenTelemetry
+
 Release 1.12.2
 ==============
 
