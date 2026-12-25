@@ -265,7 +265,7 @@ func generateFileHandler(
 		// handlers that see the basePath prefix
 		addHeaders(additionalHeaders),
 		helper.Must(correlation.New()),
-		helper.Must(accesslog.New()),
+		helper.Must(accesslog.New(accesslog.WithStandardLogs())),
 		func(next http.Handler) http.Handler {
 			return http.StripPrefix(basePath, next)
 		},

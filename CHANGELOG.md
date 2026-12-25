@@ -2,6 +2,13 @@
      SPDX-License-Identifier: MPL-2.0
 -->
 
+Release 1.13.0
+==============
+
+- dependency updates
+- adapted access log to midgard 0.4.0: **Breaking:** the access log key `target` was
+  renamed to `path`; additionally the W3C trace context is logged as `headers.traceparent`
+
 Release 1.12.2
 ==============
 
