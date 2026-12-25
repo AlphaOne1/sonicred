@@ -7,6 +7,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,6 +34,7 @@ SecRule ARGS:suspicious "@streq 1" "id:1003,phase:1,pass,log,msg:'suspicious'"
 SecRule ARGS:multi "@streq 1" "id:1004,phase:1,pass,log,msg:'first'"
 SecRule ARGS:multi "@streq 1" "id:1005,phase:1,deny,status:403,log,msg:'second'"
 SecRule RESPONSE_HEADERS:X-Leak "@streq secret" "id:1006,phase:3,deny,status:403,log,msg:'leak'"
+SecRule ARGS:moved "@streq 1" "id:1007,phase:1,redirect:https://example.org/,log,msg:'moved'"
 `
 
 // captureLogs replaces the default logger with a JSON logger writing into the returned buffer.
@@ -99,12 +104,20 @@ func testWAFHandler(t *testing.T, trustedProxies []netip.Prefix) http.Handler {
 			w.Header().Set("X-Leak", "secret")
 		}
 
-		if r.URL.Query().Get("missing") == "1" {
+		switch {
+		case r.URL.Query().Get("missing") == "1":
 			w.WriteHeader(http.StatusNotFound)
-			return
+		case r.URL.Query().Get("empty") == "1":
+			// nothing written, net/http sends the implicit status 200
+		case r.URL.Query().Get("streamed") == "1":
+			_, _ = io.Copy(w, strings.NewReader("ok"))
+		case r.URL.Query().Get("flushed") == "1":
+			_, _ = w.Write([]byte("o"))
+			_ = http.NewResponseController(w).Flush()
+			_, _ = w.Write([]byte("k"))
+		default:
+			_, _ = w.Write([]byte("ok"))
 		}
-
-		_, _ = w.Write([]byte("ok"))
 	}))
 }
 
@@ -132,6 +145,13 @@ func TestWAFRejectionLogging(t *testing.T) {
 			name: "response phase", query: "leak=1", status: http.StatusForbidden, rejected: true,
 			rules: []any{rule(1006, "leak")},
 		},
+		{
+			name: "redirect", query: "moved=1", status: http.StatusFound, rejected: true,
+			rules: []any{rule(1007, "moved")},
+		},
+		{name: "empty response is no rejection", query: "empty=1", status: http.StatusOK},
+		{name: "streamed response is no rejection", query: "streamed=1", status: http.StatusOK},
+		{name: "flushed response is no rejection", query: "flushed=1", status: http.StatusOK},
 	}
 
 	handler := testWAFHandler(t, nil)
@@ -145,6 +165,10 @@ func TestWAFRejectionLogging(t *testing.T) {
 			handler.ServeHTTP(rec, req)
 
 			assert.Equal(t, test.status, rec.Code)
+
+			if test.status == http.StatusOK && test.query != "empty=1" {
+				assert.Equal(t, "ok", rec.Body.String(), test.query)
+			}
 
 			entries := logEntries(t, logs, "waf rejected request")
 
@@ -227,35 +251,51 @@ func TestParseTrustedProxies(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got)
 
-	for _, invalid := range []string{"", "example.org", "10.0.0.0/33", "10.0.0.256"} {
+	invalids := []string{
+		"", "example.org", "10.0.0.0/33", "10.0.0.256", " 10.0.0.1", "fe80::1%eth0", "fe80::1%eth0/64",
+	}
+
+	for _, invalid := range invalids {
 		_, err = parseTrustedProxies([]string{invalid})
 		require.ErrorIs(t, err, ErrInvalidTrustedProxy, invalid)
 	}
 }
 
-func TestAccessLogClientIP(t *testing.T) {
+func TestFileHandlerLogging(t *testing.T) {
+	trusted := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+
 	tests := []struct {
 		name           string
+		remote         string
+		query          string
 		trustedProxies []netip.Prefix
 		traced         bool
+		rejected       bool
 		clientIP       any
 		traceID        any
 	}{
 		{name: "without trusted proxies"},
+		{name: "with trusted proxies", trustedProxies: trusted, clientIP: "203.0.113.7"},
 		{
-			name:           "with trusted proxies",
-			trustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")},
-			clientIP:       "203.0.113.7",
+			name: "from untrusted address", remote: "198.51.100.5:1234", trustedProxies: trusted,
+			clientIP: "198.51.100.5",
 		},
 		{name: "with trace", traced: true, traceID: testTraceID},
+		{
+			name: "rejected by waf", query: "attack=1", trustedProxies: trusted, traced: true, rejected: true,
+			clientIP: "203.0.113.7", traceID: testTraceID,
+		},
 	}
+
+	rulesFile := filepath.Join(t.TempDir(), "rules.conf")
+	require.NoError(t, os.WriteFile(rulesFile, []byte(testWAFRules), 0o600))
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			logs := captureLogs(t, slog.LevelInfo)
 
-			handler, cleanup, err := generateFileHandler(false, "/", "testroot/", true, nil, nil, nil,
-				test.trustedProxies)
+			handler, cleanup, err := generateFileHandler(false, "/", "testroot/", true, nil, nil,
+				[]string{rulesFile}, test.trustedProxies)
 			require.NoError(t, err)
 			t.Cleanup(cleanup)
 
@@ -265,14 +305,32 @@ func TestAccessLogClientIP(t *testing.T) {
 				ctx = traceContext(t)
 			}
 
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
-			req.RemoteAddr = "192.0.2.10:1234"
+			remote := test.remote
+
+			if remote == "" {
+				remote = "192.0.2.10:1234"
+			}
+
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html?"+test.query, nil)
+			req.RemoteAddr = remote
 			req.Header.Set("X-Forwarded-For", "203.0.113.7")
 			handler.ServeHTTP(httptest.NewRecorder(), req)
 
-			entries := logEntries(t, logs, "access")
+			accessEntries := logEntries(t, logs, "access")
+			rejectedEntries := logEntries(t, logs, "waf rejected request")
+
+			entries := accessEntries
+
+			if test.rejected {
+				assert.Empty(t, accessEntries, "rejected requests do not reach the access log")
+
+				entries = rejectedEntries
+			} else {
+				assert.Empty(t, rejectedEntries)
+			}
+
 			require.Len(t, entries, 1)
-			assert.Equal(t, "192.0.2.10:1234", entries[0]["client"])
+			assert.Equal(t, remote, entries[0]["client"])
 			assert.Equal(t, "/index.html", entries[0]["path"])
 			assert.Equal(t, test.clientIP, entries[0]["client_ip"])
 			assert.Equal(t, test.traceID, entries[0]["trace_id"])
@@ -295,5 +353,118 @@ func TestWAFTraceID(t *testing.T) {
 
 	for _, entry := range append(matched, rejected...) {
 		assert.Equal(t, testTraceID, entry["trace_id"])
+	}
+}
+
+// failingWriter is a response writer whose writes fail.
+type failingWriter struct {
+	*httptest.ResponseRecorder
+}
+
+var errWriteFailed = errors.New("write failed")
+
+func (failingWriter) Write([]byte) (int, error) {
+	return 0, errWriteFailed
+}
+
+func (failingWriter) WriteString(string) (int, error) {
+	return 0, errWriteFailed
+}
+
+func (failingWriter) ReadFrom(io.Reader) (int64, error) {
+	return 0, errWriteFailed
+}
+
+func TestStatusRecorder(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		action func(w *statusRecorder) error
+		status int
+		body   string
+		err    bool
+	}{
+		{name: "nothing written", action: func(*statusRecorder) error { return nil }},
+		{
+			name: "explicit status, only first recorded", status: http.StatusNotFound,
+			action: func(w *statusRecorder) error {
+				w.WriteHeader(http.StatusNotFound)
+				w.WriteHeader(http.StatusOK)
+
+				return nil
+			},
+		},
+		{
+			name: "write", status: http.StatusOK, body: "ok",
+			action: func(w *statusRecorder) error {
+				_, err := w.Write([]byte("ok"))
+				return err
+			},
+		},
+		{
+			name: "read from", status: http.StatusOK, body: "ok",
+			action: func(w *statusRecorder) error {
+				if n, err := w.ReadFrom(strings.NewReader("ok")); err != nil || n != 2 {
+					return fmt.Errorf("unexpected result %d: %w", n, err)
+				}
+
+				return nil
+			},
+		},
+		{
+			name: "flush and unwrap", status: http.StatusOK, body: "ok",
+			action: func(w *statusRecorder) error {
+				_, _ = w.Write([]byte("ok"))
+				w.Flush()
+
+				// the recorder does not support deadlines, so ResponseController unwraps it
+				if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); !errors.Is(err, http.ErrNotSupported) {
+					return fmt.Errorf("unexpected error: %w", err)
+				}
+
+				return nil
+			},
+		},
+		{
+			name: "failing write", status: http.StatusOK, err: true,
+			action: func(w *statusRecorder) error {
+				_, err := w.Write([]byte("ok"))
+				return err
+			},
+		},
+		{
+			name: "failing read from", status: http.StatusOK, err: true,
+			action: func(w *statusRecorder) error {
+				_, err := w.ReadFrom(strings.NewReader("ok"))
+				return err
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+			var target http.ResponseWriter = rec
+
+			if test.err {
+				target = failingWriter{rec}
+			}
+
+			status := 0
+			err := test.action(newStatusRecorder(target, &status))
+
+			assert.Equal(t, test.status, status)
+
+			if test.err {
+				require.ErrorIs(t, err, errWriteFailed)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, test.body, rec.Body.String())
+		})
 	}
 }

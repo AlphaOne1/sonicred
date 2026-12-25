@@ -177,7 +177,8 @@ func parseTrustedProxies(proxies []string) ([]netip.Prefix, error) {
 
 		addr, err := netip.ParseAddr(proxy)
 
-		if err != nil {
+		// a zone is not supported, it would hide e.g. a prefix length ("fe80::1%eth0/64")
+		if err != nil || addr.Zone() != "" {
 			return nil, fmt.Errorf("%w: %q", ErrInvalidTrustedProxy, proxy)
 		}
 

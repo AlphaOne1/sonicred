@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -61,6 +62,20 @@ func (s *statusRecorder) Write(b []byte) (int, error) {
 	s.record(http.StatusOK)
 
 	n, err := s.ResponseWriter.Write(b)
+
+	if err != nil {
+		return n, fmt.Errorf("could not write response: %w", err)
+	}
+
+	return n, nil
+}
+
+// ReadFrom records the implicit status code 200 and copies the data from src. It allows the wrapped
+// response writer to use its own ReadFrom, e.g. sendfile for files of the http.FileServer.
+func (s *statusRecorder) ReadFrom(src io.Reader) (int64, error) {
+	s.record(http.StatusOK)
+
+	n, err := io.Copy(s.ResponseWriter, src)
 
 	if err != nil {
 		return n, fmt.Errorf("could not write response: %w", err)

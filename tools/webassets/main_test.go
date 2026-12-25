@@ -21,28 +21,49 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// fakeOptions configures the misbehavior of fakeCDNJS.
+type fakeOptions struct {
+	corrupt     bool // the CDN serves different content than the published SRI hashes describe
+	apiStatus   int  // status code of the API, if not 0
+	invalidJSON bool // the API returns invalid JSON
+	noSRI       bool // the API publishes no SRI hashes
+	cdnStatus   int  // status code of the CDN, if not 0
+}
+
 // fakeCDNJS serves the cdnjs API and CDN for the given latest versions. Each file has the
-// content "<library>/<version>/<path>". If corrupt is set, the CDN serves different content
-// than the published SRI hashes describe.
-func fakeCDNJS(t *testing.T, latest map[string]string, corrupt bool) *httptest.Server {
+// content "<library>/<version>/<path>".
+func fakeCDNJS(t *testing.T, latest map[string]string, opts fakeOptions) *httptest.Server {
 	t.Helper()
 
 	content := func(name, version, path string) []byte {
 		return []byte(name + "/" + version + "/" + path)
 	}
 
+	api := func(handler func(w http.ResponseWriter, r *http.Request)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case opts.apiStatus != 0:
+				w.WriteHeader(opts.apiStatus)
+			case opts.invalidJSON:
+				_, _ = w.Write([]byte("{"))
+			default:
+				handler(w, r)
+			}
+		}
+	}
+
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /api/{name}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/{name}", api(func(w http.ResponseWriter, r *http.Request) {
 		assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"version": latest[r.PathValue("name")]}))
-	})
+	}))
 
-	mux.HandleFunc("GET /api/{name}/{version}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/{name}/{version}", api(func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		sri := map[string]string{}
 
 		for _, lib := range libraries {
-			if lib.name != name {
+			if lib.name != name || opts.noSRI {
 				continue
 			}
 
@@ -53,12 +74,17 @@ func fakeCDNJS(t *testing.T, latest map[string]string, corrupt bool) *httptest.S
 		}
 
 		assert.NoError(t, json.NewEncoder(w).Encode(map[string]map[string]string{"sri": sri}))
-	})
+	}))
 
 	mux.HandleFunc("GET /cdn/{name}/{version}/{path...}", func(w http.ResponseWriter, r *http.Request) {
+		if opts.cdnStatus != 0 {
+			w.WriteHeader(opts.cdnStatus)
+			return
+		}
+
 		body := content(r.PathValue("name"), r.PathValue("version"), r.PathValue("path"))
 
-		if corrupt {
+		if opts.corrupt {
 			body = append(body, '!')
 		}
 
@@ -109,7 +135,7 @@ func TestRunUpdate(t *testing.T) {
 		"marked":              currentMarked,
 		"marked-highlight":    "0.0.1", // older, must not be downgraded
 		"github-markdown-css": "99.0.0-beta.1",
-	}, false)
+	}, fakeOptions{})
 
 	out := &bytes.Buffer{}
 	require.NoError(t, run(t.Context(), dockerfilePath, indexPath, server.URL+"/api", server.URL+"/cdn", out))
@@ -161,7 +187,7 @@ func TestRunUpToDate(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	server := fakeCDNJS(t, latest, false)
+	server := fakeCDNJS(t, latest, fakeOptions{})
 
 	out := &bytes.Buffer{}
 	require.NoError(t, run(t.Context(), dockerfilePath, indexPath, server.URL+"/api", server.URL+"/cdn", out))
@@ -172,21 +198,146 @@ func TestRunUpToDate(t *testing.T) {
 	assert.Equal(t, dockerfile, after)
 }
 
-func TestRunCorruptDownload(t *testing.T) {
+func TestRunErrors(t *testing.T) {
+	t.Parallel()
+
+	// all libraries in their current version, except highlight.js, which has a newer one
+	repoDockerfile, err := os.ReadFile("../../Dockerfile")
+	require.NoError(t, err)
+
+	newer := map[string]string{}
+
+	for _, lib := range libraries {
+		newer[lib.name], err = argValue(string(repoDockerfile), lib.versionArg)
+		require.NoError(t, err)
+	}
+
+	newer["highlight.js"] = "99.0.0"
+
+	tests := []struct {
+		name    string
+		latest  map[string]string
+		opts    fakeOptions
+		prepare func(t *testing.T, dockerfile, index string) // modifies the files before the run
+		err     error
+		errText string
+	}{
+		{name: "corrupt download", latest: newer, opts: fakeOptions{corrupt: true}, err: errSRIMismatch},
+		{name: "no SRI published", latest: newer, opts: fakeOptions{noSRI: true}, err: errSRIMissing},
+		{name: "API error", latest: newer, opts: fakeOptions{apiStatus: http.StatusBadGateway}, err: errStatus},
+		{name: "file missing on CDN", latest: newer, opts: fakeOptions{cdnStatus: http.StatusNotFound}, err: errStatus},
+		{name: "invalid JSON", latest: newer, opts: fakeOptions{invalidJSON: true}, errText: "could not decode"},
+		{name: "no version", latest: map[string]string{}, err: errNoVersion},
+		{
+			name: "version argument missing", latest: newer, err: errNoArg,
+			prepare: func(t *testing.T, dockerfile, _ string) {
+				t.Helper()
+				replaceInFile(t, dockerfile, "ARG HLJS_VER=", "ARG OTHER_VER=")
+			},
+		},
+		{
+			name: "checksum argument missing", latest: newer, err: errNoArg,
+			prepare: func(t *testing.T, dockerfile, _ string) {
+				t.Helper()
+				replaceInFile(t, dockerfile, "ARG HLJS_CSS_SHA256=", "ARG OTHER_SHA256=")
+			},
+		},
+		{
+			name: "fallback URL missing", latest: newer, err: errNoURL,
+			prepare: func(t *testing.T, _, index string) {
+				t.Helper()
+				replaceInFile(t, index, "/styles/github.min.css',", "/styles/other.min.css',")
+			},
+		},
+		{
+			name: "Dockerfile missing", latest: newer, err: os.ErrNotExist,
+			prepare: func(t *testing.T, dockerfile, _ string) {
+				t.Helper()
+				require.NoError(t, os.Remove(dockerfile))
+			},
+		},
+		{
+			name: "index missing", latest: newer, err: os.ErrNotExist,
+			prepare: func(t *testing.T, _, index string) {
+				t.Helper()
+				require.NoError(t, os.Remove(index))
+			},
+		},
+		{
+			name: "Dockerfile not writable", latest: newer, err: os.ErrPermission,
+			prepare: func(t *testing.T, dockerfile, _ string) {
+				t.Helper()
+				skipIfRoot(t)
+				require.NoError(t, os.Chmod(dockerfile, 0o400))
+			},
+		},
+		{
+			name: "index not writable", latest: newer, err: os.ErrPermission,
+			prepare: func(t *testing.T, _, index string) {
+				t.Helper()
+				skipIfRoot(t)
+				require.NoError(t, os.Chmod(index, 0o400))
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			dockerfilePath, indexPath := copyRepoFiles(t)
+
+			if test.prepare != nil {
+				test.prepare(t, dockerfilePath, indexPath)
+			}
+
+			server := fakeCDNJS(t, test.latest, test.opts)
+			out := &bytes.Buffer{}
+
+			err := run(t.Context(), dockerfilePath, indexPath, server.URL+"/api", server.URL+"/cdn", out)
+
+			if test.errText != "" {
+				require.ErrorContains(t, err, test.errText)
+			} else {
+				require.ErrorIs(t, err, test.err)
+			}
+
+			assert.Empty(t, out.String(), "no changes must be reported on errors")
+		})
+	}
+}
+
+func TestRunUnreachable(t *testing.T) {
 	t.Parallel()
 
 	dockerfilePath, indexPath := copyRepoFiles(t)
-	dockerfile, err := os.ReadFile(dockerfilePath)
+	server := httptest.NewServer(http.NotFoundHandler())
+	server.Close()
+
+	err := run(t.Context(), dockerfilePath, indexPath, server.URL+"/api", server.URL+"/cdn", &bytes.Buffer{})
+	require.ErrorContains(t, err, "could not get")
+
+	err = run(t.Context(), dockerfilePath, indexPath, "http://invalid\x7f", server.URL+"/cdn", &bytes.Buffer{})
+	require.ErrorContains(t, err, "could not create request")
+}
+
+// replaceInFile replaces old exactly once by replacement in the file.
+func replaceInFile(t *testing.T, path, old, replacement string) {
+	t.Helper()
+
+	content, err := os.ReadFile(path)
 	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(string(content), old), old)
+	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(string(content), old, replacement, 1)), 0o600))
+}
 
-	server := fakeCDNJS(t, map[string]string{"highlight.js": "99.0.0"}, true)
+// skipIfRoot skips the test for root, who can write files without write permission.
+func skipIfRoot(t *testing.T) {
+	t.Helper()
 
-	err = run(t.Context(), dockerfilePath, indexPath, server.URL+"/api", server.URL+"/cdn", &bytes.Buffer{})
-	require.ErrorIs(t, err, errSRIMismatch)
-
-	after, err := os.ReadFile(dockerfilePath)
-	require.NoError(t, err)
-	assert.Equal(t, dockerfile, after, "files must not be changed on errors")
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file permissions")
+	}
 }
 
 func TestVerifySRI(t *testing.T) {
