@@ -62,12 +62,13 @@ MANPAGES:=		$(sort	$(wildcard man/*.gz)	\
 						$(foreach mp,$(patsubst %.tmpl,%,$(filter-out %.gz,$(wildcard man/*))),$(mp).gz))
 SOURCES_FMT:=	{{ range .GoFiles    }} {{$$.Dir}}/{{.}} {{ end }}
 EMBED_FMT:=		{{ range .EmbedFiles }} {{$$.Dir}}/{{.}} {{ end }}
-SOURCES:=		$(shell go list -f "$(SOURCES_FMT)$(EMBED_FMT)" ./... )	\
+# the helper tools under tools/ are not part of the executable
+SOURCES:=		$(filter-out $(CURDIR)/tools/%,$(shell go list -f "$(SOURCES_FMT)$(EMBED_FMT)" ./... ))	\
 				go.mod	\
 				go.sum
 
 
-.PHONY: all clean docker fuzz helm package test testreport tls
+.PHONY: all clean docker fuzz helm package test testreport tls update-webassets
 .DELETE_ON_ERROR:
 
 all: $(EXEC_PREFIX)-$(IGOOS)-$(IGOARCH)$(EXEC_SUFFIX)
@@ -221,6 +222,11 @@ testreport:
 		--covermode=atomic						\
 		--coverpkg=./...						\
 		--coverprofile=coverage.txt
+
+# Update the third party web assets of the example documentation site to their latest versions on cdnjs.
+# The updated libraries are printed to stdout.
+update-webassets:
+	go run ./tools/webassets
 
 fuzz:
 	go test -fuzz=Fuzz -fuzztime="30s" -fuzzminimizetime="10s" -run "^$$"

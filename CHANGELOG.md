@@ -15,6 +15,8 @@ Release 1.13.0
 - added `-trustedproxy` parameter to log the client IP from the `X-Forwarded-For` header of
   requests from trusted proxies as `client_ip`
 - the helm chart supports `trustedProxies` and `extraArgs` to pass command line arguments
+- added `make update-webassets` and a weekly workflow to update the web assets of the example
+  documentation site, as Dependabot cannot update them
 
 Release 1.12.2
 ==============
