@@ -27,7 +27,7 @@ func TestGenerateTLSConfig(t *testing.T) {
 	})
 
 	missing := t.TempDir() + "/missing.pem"
-	domains := []string{"example.com"}
+	domains := []string{exampleDomain}
 
 	tests := []struct {
 		name          string

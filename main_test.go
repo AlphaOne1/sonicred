@@ -17,6 +17,7 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -193,6 +194,8 @@ func TestSonicMain(t *testing.T) {
 		t.Skip("windows not supported yet")
 	}
 
+	port := freePort(t)
+
 	afterTimer, mainReturn := startMain(t,
 		"sonicred",
 		"-root", "./testroot",
@@ -201,8 +204,10 @@ func TestSonicMain(t *testing.T) {
 		"-headerfile", "testroot/testHeaders.conf",
 		"-tryfile", "$uri",
 		"-tryfile", "/index.html",
-		"-address", "localhost",
-		"-iaddress", "localhost",
+		"-address", localAddress,
+		"-port", port,
+		"-iaddress", localAddress,
+		"-iport", freePort(t),
 	)
 
 	couldRequest := false
@@ -211,7 +216,7 @@ func TestSonicMain(t *testing.T) {
 		req, _ := http.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"http://localhost:8080/index.html",
+			"http://"+net.JoinHostPort(localAddress, port)+"/index.html",
 			nil)
 		res, err := http.DefaultClient.Do(req)
 
@@ -264,6 +269,7 @@ func TestSonicMainTLS(t *testing.T) {
 	}
 
 	certFile, keyFile := generateCertAndKey()
+	port := freePort(t)
 
 	afterTimer, mainReturn := startMain(t,
 		"sonicred",
@@ -275,8 +281,10 @@ func TestSonicMainTLS(t *testing.T) {
 		"-headerfile", "testroot/testHeaders.conf",
 		"-tryfile", "$uri",
 		"-tryfile", "/index.html",
-		"-address", "localhost",
-		"-iaddress", "localhost",
+		"-address", localAddress,
+		"-port", port,
+		"-iaddress", localAddress,
+		"-iport", freePort(t),
 	)
 
 	couldRequest := false
@@ -293,7 +301,7 @@ func TestSonicMainTLS(t *testing.T) {
 		req, _ := http.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"https://localhost:8080/index.html",
+			"https://"+net.JoinHostPort(localAddress, port)+"/index.html",
 			nil)
 		res, err := client.Do(req)
 
@@ -457,7 +465,7 @@ func TestTLSMinVersion(t *testing.T) {
 	require.NoError(t, certErr)
 	assert.Equal(t, uint16(tls.VersionTLS13), certConfig.MinVersion, "certificate config")
 
-	acmeConfig, acmeErr := generateTLSConfig("", "", []string{"example.com"}, t.TempDir(), "", nil)
+	acmeConfig, acmeErr := generateTLSConfig("", "", []string{exampleDomain}, t.TempDir(), "", nil)
 	require.NoError(t, acmeErr)
 	assert.Equal(t, uint16(tls.VersionTLS13), acmeConfig.MinVersion, "acme config")
 }

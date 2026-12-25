@@ -77,6 +77,9 @@ const fallbackBase = "https://cdnjs.cloudflare.com/ajax/libs"
 // requestTimeout limits the duration of a single HTTP request.
 const requestTimeout = 30 * time.Second
 
+// exitFunc holds os.Exit for normal operations and is overridden for testing.
+var exitFunc = os.Exit
+
 // filePermissions are the permissions of the updated files, if they are created.
 const filePermissions = 0o644
 
@@ -111,7 +114,7 @@ func main() {
 
 	if err := run(context.Background(), *dockerfilePath, *indexPath, *apiBase, *cdnBase, os.Stdout); err != nil {
 		slog.Error("could not update web assets", slog.String("error", err.Error()))
-		os.Exit(1)
+		exitFunc(1)
 	}
 }
 

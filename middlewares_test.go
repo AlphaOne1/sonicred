@@ -191,7 +191,7 @@ func TestTryFilesNoRedirectLoop(t *testing.T) {
 
 			t.Cleanup(cleanup)
 
-			for _, path := range []string{"/", missing, "/missing/", "/index.html"} {
+			for _, path := range []string{"/", missing, "/missing/", index} {
 				rec := httptest.NewRecorder()
 				handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 

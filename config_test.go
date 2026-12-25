@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/AlphaOne1/sonicred/instrumentation"
 )
 
 func TestCheckConfigConsistency(t *testing.T) {
@@ -100,7 +102,9 @@ func TestSetupTelemetryEnvVars(t *testing.T) {
 	}{
 		{
 			name: "defaults",
-			want: map[string]string{compression: "gzip", protocol: "http", endpoint: envUnset, exporter: envUnset},
+			want: map[string]string{
+				compression: "gzip", protocol: instrumentation.OTLPProtocolHTTP, endpoint: envUnset, exporter: envUnset,
+			},
 		},
 		{
 			name: "user settings kept",
@@ -140,7 +144,7 @@ func TestSetupTelemetryEnvVars(t *testing.T) {
 			want:           map[string]string{exporter: "console"},
 			wantDeprecated: true,
 		},
-		{name: "invalid endpoint", traceEndpoint: "http://otel\x00", wantErr: true},
+		{name: "invalid endpoint", traceEndpoint: invalidEndpoint, wantErr: true},
 	}
 
 	for _, test := range tests {

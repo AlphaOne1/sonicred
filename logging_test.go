@@ -31,9 +31,9 @@ func TestSetupLogging(t *testing.T) {
 		wantFail  bool
 	}{
 		{level: levelInfo, style: styleText, wantText: true, wantLevel: slog.LevelInfo},
-		{level: "debug", style: "json", wantLevel: slog.LevelDebug},
+		{level: "debug", style: logStyleJSON, wantLevel: slog.LevelDebug},
 		{level: "WARN", style: "auto", wantText: autoIsText, wantLevel: slog.LevelWarn},
-		{level: "error+2", style: "json", wantLevel: slog.LevelError + 2},
+		{level: "error+2", style: logStyleJSON, wantLevel: slog.LevelError + 2},
 		{level: "verbose", style: styleText, wantFail: true},
 		{level: "", style: styleText, wantFail: true},
 		{level: levelInfo, style: "xml", wantErr: errLogConfig, wantFail: true},

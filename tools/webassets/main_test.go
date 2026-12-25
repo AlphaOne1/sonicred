@@ -10,6 +10,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -403,4 +405,78 @@ func TestArgs(t *testing.T) {
 
 	_, err = setArg("ARG A=1\nARG A=2\n", "A", "3")
 	require.ErrorIs(t, err, errNoArg)
+}
+
+// TestMainFunction is not parallel, as it modifies the command line, the default logger and exitFunc.
+func TestMainFunction(t *testing.T) {
+	dockerfilePath, indexPath := copyRepoFiles(t)
+	dockerfile, err := os.ReadFile(dockerfilePath)
+	require.NoError(t, err)
+
+	latest := map[string]string{}
+
+	for _, lib := range libraries {
+		latest[lib.name], err = argValue(string(dockerfile), lib.versionArg)
+		require.NoError(t, err)
+	}
+
+	server := fakeCDNJS(t, latest, fakeOptions{})
+
+	tests := []struct {
+		name     string
+		args     []string
+		wantExit bool
+	}{
+		{
+			name: "up to date",
+			args: []string{"-dockerfile", dockerfilePath, "-index", indexPath,
+				"-api", server.URL + "/api", "-cdn", server.URL + "/cdn"},
+		},
+		{
+			name: "missing Dockerfile",
+			args: []string{"-dockerfile", filepath.Join(t.TempDir(), "missing"), "-index", indexPath,
+				"-api", server.URL + "/api", "-cdn", server.URL + "/cdn"},
+			wantExit: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			previousArgs, previousFlags, previousLogger := os.Args, flag.CommandLine, slog.Default()
+
+			t.Cleanup(func() {
+				os.Args, flag.CommandLine, exitFunc = previousArgs, previousFlags, os.Exit
+
+				slog.SetDefault(previousLogger)
+			})
+
+			os.Args = append([]string{"webassets"}, test.args...)
+			flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+
+			exitCode := -1
+
+			// exitFunc must not return, as main would continue
+			exitFunc = func(code int) {
+				exitCode = code
+
+				panic("exit")
+			}
+
+			func() {
+				defer func() {
+					if r := recover(); r != nil && r != "exit" {
+						panic(r)
+					}
+				}()
+
+				main()
+			}()
+
+			if test.wantExit {
+				assert.Equal(t, 1, exitCode)
+			} else {
+				assert.Equal(t, -1, exitCode, "main must not exit on success")
+			}
+		})
+	}
 }
