@@ -41,6 +41,15 @@ spec:
                         {{- toYaml .Values.securityContext | nindent 24 }}
                     image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
                     imagePullPolicy: {{ .Values.image.pullPolicy }}
+                {{- if or .Values.trustedProxies .Values.extraArgs }}
+                    args:
+                    {{- range .Values.trustedProxies }}
+                        - {{ printf "-trustedproxy=%s" . | quote }}
+                    {{- end }}
+                    {{- range .Values.extraArgs }}
+                        - {{ . | quote }}
+                    {{- end }}
+                {{- end }}
                     ports:
                         -   name: http
                             containerPort: 8080

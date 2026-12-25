@@ -14,6 +14,7 @@ Release 1.13.0
   contain the trace ID of the request
 - added `-trustedproxy` parameter to log the client IP from the `X-Forwarded-For` header of
   requests from trusted proxies as `client_ip`
+- the helm chart supports `trustedProxies` and `extraArgs` to pass command line arguments
 
 Release 1.12.2
 ==============
