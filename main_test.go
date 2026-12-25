@@ -423,6 +423,7 @@ func TestConfigureClientCAs(t *testing.T) {
 		{files: []string{validCA}, wantErr: nil},
 		{files: []string{validCA, invalidCA}, wantErr: errTLSConfig},
 		{files: []string{invalidCA}, wantErr: errTLSConfig},
+		{files: []string{t.TempDir() + "/missing.pem"}, wantErr: os.ErrNotExist},
 	}
 
 	for testNum, test := range tests {
@@ -600,9 +601,11 @@ func TestPrepareCertCache(t *testing.T) {
 
 	require.NoError(t, os.Symlink(rootPath, outside+"/linkToRoot"))
 	require.NoError(t, os.Mkdir(outside+"/shared", 0o755))
+	require.NoError(t, os.WriteFile(outside+"/file", nil, 0o600))
 
 	tests := []struct {
 		certCache string
+		root      string // web root directory, rootPath if empty
 		wantErr   error
 	}{
 		{certCache: outside + "/new/cache"},
@@ -610,13 +613,21 @@ func TestPrepareCertCache(t *testing.T) {
 		{certCache: rootPath, wantErr: errCertCache},
 		{certCache: rootPath + "/cache", wantErr: errCertCache},
 		{certCache: outside + "/linkToRoot/cache", wantErr: errCertCache},
+		{certCache: outside + "/other/cache", root: outside + "/missing", wantErr: os.ErrNotExist},
+		{certCache: outside + "/file/cache", wantErr: syscall.ENOTDIR},
 	}
 
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("TestPrepareCertCache-%d", testNum), func(t *testing.T) {
 			t.Parallel()
 
-			certCache, err := prepareCertCache(test.certCache, rootPath)
+			root := test.root
+
+			if root == "" {
+				root = rootPath
+			}
+
+			certCache, err := prepareCertCache(test.certCache, root)
 
 			if test.wantErr != nil {
 				require.ErrorIs(t, err, test.wantErr)
@@ -850,6 +861,7 @@ func TestSonicMainHandler(t *testing.T) {
 		{uri: "\xd8", method: "HEAD", header: "0", headerValue: ""},
 		{uri: "0 0", method: "GET", header: "0", headerValue: "0"},
 		{uri: strings.Repeat("0", 256), method: "HEAD", header: "0", headerValue: "0"},
+		{uri: "a//b", method: http.MethodGet, header: "0", headerValue: "0"},
 	}
 
 	for testIndex, test := range tests {
