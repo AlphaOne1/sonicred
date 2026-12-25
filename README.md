@@ -196,19 +196,19 @@ $ ./sonicred-linux-amd64 -root testroot/
    |   \(_)/  ___/ / /_/ / / / / / /__/ _, _/  __/ /_/ /
    |  , \_/  /____/\____/_/ /_/_/\___/_/ |_|\___/\__._/
    | / \           \
-   |/   \    _______\ Version: v1.11.4
-         \  |              of: 2026-11-05T22:09:17Z
-          \ |           using: go1.27.3
+   |/   \    _______\ Version: v1.13.0
+         \  |              of: 2026-12-25T22:33:39Z
+          \ |           using: go1.27.5
            \|
 
-time=2026-11-14T11:34:56.331611+01:00 level=INFO msg=logging level=info
-time=2026-11-14T11:34:56.331677+01:00 level=INFO msg="using root directory" root=testroot/
-time=2026-11-14T11:34:56.331692+01:00 level=INFO msg="using base path" path=/
-time=2026-11-14T11:34:56.332147+01:00 level=INFO msg="telemetry initialized"
-time=2026-11-14T11:34:56.332160+01:00 level=INFO msg="registering handlers for FileServer"
-time=2026-11-14T11:34:56.337005+01:00 level=INFO msg="started server" address=:8080 t_init=6.451551ms
-time=2026-11-14T11:34:56.337071+01:00 level=INFO msg="waiting for servers to shutdown"
-time=2026-11-14T11:34:56.337114+01:00 level=INFO msg="server started" name=SonicRed addr=[::]:8080
+time=2026-12-25T23:51:17.373647+01:00 level=INFO msg=logging level=info
+time=2026-12-25T23:51:17.373701+01:00 level=INFO msg="using root directory" root=testroot/
+time=2026-12-25T23:51:17.373733+01:00 level=INFO msg="using base path" path=/
+time=2026-12-25T23:51:17.377409+01:00 level=INFO msg="telemetry initialized"
+time=2026-12-25T23:51:17.377448+01:00 level=INFO msg="registering handlers for FileServer"
+time=2026-12-25T23:51:17.378613+01:00 level=INFO msg="started server" address=:8080 t_init=6.101591ms
+time=2026-12-25T23:51:17.378672+01:00 level=INFO msg="waiting for servers to shutdown"
+time=2026-12-25T23:51:17.378753+01:00 level=INFO msg="server started" name=SonicRed addr=[::]:8080
 ```
 
 HTTPS
