@@ -32,18 +32,6 @@ linters:
                   - gocognit
                   - maintidx
                   - nestif
-            - path: main_test.go
-              linters:
-                  - gosec
-            - path: (main|server).go
-              linters:
-                  - gochecknoglobals
-            - path: tls.go
-              linters:
-                  - nilnil
-            - path: main.go
-              linters:
-                  - funlen
 
     settings:
         cyclop:

@@ -293,7 +293,7 @@ func TestSonicMainTLS(t *testing.T) {
 		client := http.Client{
 			Transport: &http.Transport{
 				TLSClientConfig: &tls.Config{
-					InsecureSkipVerify: true,
+					InsecureSkipVerify: true, //nolint:gosec // self-signed test certificate
 				},
 			},
 		}
@@ -570,7 +570,7 @@ func TestACMEChallengeWithClientCAs(t *testing.T) {
 		dialer := tls.Dialer{Config: &tls.Config{
 			NextProtos:         protos,
 			Certificates:       certs,
-			InsecureSkipVerify: true, // self-signed test certificate
+			InsecureSkipVerify: true, //nolint:gosec // self-signed test certificate
 			MinVersion:         tls.VersionTLS13,
 		}}
 
@@ -626,7 +626,7 @@ func TestPrepareCertCache(t *testing.T) {
 	outside := t.TempDir()
 
 	require.NoError(t, os.Symlink(rootPath, outside+"/linkToRoot"))
-	require.NoError(t, os.Mkdir(outside+"/shared", 0o755))
+	require.NoError(t, os.Mkdir(outside+"/shared", 0o755)) //nolint:gosec // accessible by others on purpose
 	require.NoError(t, os.WriteFile(outside+"/file", nil, 0o600))
 
 	tests := []struct {
@@ -704,7 +704,7 @@ func TestPrepareCertCacheDefault(t *testing.T) {
 	assert.Equal(t, os.FileMode(certCacheMode), info.Mode().Perm())
 
 	// the default directory must not be accessible by others
-	require.NoError(t, os.Chmod(certCache, 0o755))
+	require.NoError(t, os.Chmod(certCache, 0o755)) //nolint:gosec // accessible by others on purpose
 
 	_, err = prepareCertCache("", t.TempDir())
 	require.ErrorIs(t, err, errCertCache)
