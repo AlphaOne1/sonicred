@@ -100,7 +100,7 @@ jobs:
                 persist-credentials: false
 
           - name: Grade with goreca (classic)
-            uses: AlphaOne1/goreca@bafab2258c83308b448c2ee30df3a6cd7ef73719 # v0.1.1
+            uses: AlphaOne1/goreca@6763d48d963a181a5ab77a9d0ea24d846f1354e2 # v0.1.2
             with:
                 level: classic
                 gist-id: 0f47fabbef81ed7bcc00e34da9d5d78a
@@ -108,7 +108,7 @@ jobs:
                 file-prefix: goreca-${{ github.repository_id }}-classic
 
           - name: Grade with goreca (high)
-            uses: AlphaOne1/goreca@bafab2258c83308b448c2ee30df3a6cd7ef73719 # v0.1.1
+            uses: AlphaOne1/goreca@6763d48d963a181a5ab77a9d0ea24d846f1354e2 # v0.1.2
             with:
                 level: high
                 # Go and golangci-lint were set up by the previous step
