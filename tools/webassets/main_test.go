@@ -100,6 +100,16 @@ func fakeCDNJS(t *testing.T, latest map[string]string, opts fakeOptions) *httpte
 }
 
 // copyRepoFiles copies the Dockerfile and index.html of the repository into a temporary directory.
+// readFile reads a file of the test and fails the test on error.
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+
+	content, err := os.ReadFile(path) //nolint:gosec // paths are set by the test
+	require.NoError(t, err)
+
+	return content
+}
+
 func copyRepoFiles(t *testing.T) (string, string) {
 	t.Helper()
 
@@ -108,8 +118,7 @@ func copyRepoFiles(t *testing.T) (string, string) {
 	index := filepath.Join(dir, "index.html")
 
 	for src, dst := range map[string]string{"../../Dockerfile": dockerfile, "../../docker_root/index.html": index} {
-		content, err := os.ReadFile(src)
-		require.NoError(t, err)
+		content := readFile(t, src)
 		require.NoError(t, os.WriteFile(dst, content, 0o600))
 	}
 
@@ -120,8 +129,7 @@ func TestRunUpdate(t *testing.T) {
 	t.Parallel()
 
 	dockerfilePath, indexPath := copyRepoFiles(t)
-	original, err := os.ReadFile(dockerfilePath)
-	require.NoError(t, err)
+	original := readFile(t, dockerfilePath)
 
 	currentMarked, err := argValue(string(original), "MARKED_VER")
 	require.NoError(t, err)
@@ -144,11 +152,9 @@ func TestRunUpdate(t *testing.T) {
 
 	assert.Equal(t, "- highlight.js "+currentHLJS+" → 99.0.0\n", out.String())
 
-	dockerfile, err := os.ReadFile(dockerfilePath)
-	require.NoError(t, err)
+	dockerfile := readFile(t, dockerfilePath)
 
-	index, err := os.ReadFile(indexPath)
-	require.NoError(t, err)
+	index := readFile(t, indexPath)
 
 	version, err := argValue(string(dockerfile), "HLJS_VER")
 	require.NoError(t, err)
@@ -179,14 +185,15 @@ func TestRunUpToDate(t *testing.T) {
 	t.Parallel()
 
 	dockerfilePath, indexPath := copyRepoFiles(t)
-	dockerfile, err := os.ReadFile(dockerfilePath)
-	require.NoError(t, err)
+	dockerfile := readFile(t, dockerfilePath)
 
 	latest := map[string]string{}
 
 	for _, lib := range libraries {
-		latest[lib.name], err = argValue(string(dockerfile), lib.versionArg)
+		version, err := argValue(string(dockerfile), lib.versionArg)
 		require.NoError(t, err)
+
+		latest[lib.name] = version
 	}
 
 	server := fakeCDNJS(t, latest, fakeOptions{})
@@ -195,8 +202,7 @@ func TestRunUpToDate(t *testing.T) {
 	require.NoError(t, run(t.Context(), dockerfilePath, indexPath, server.URL+"/api", server.URL+"/cdn", out))
 	assert.Empty(t, out.String())
 
-	after, err := os.ReadFile(dockerfilePath)
-	require.NoError(t, err)
+	after := readFile(t, dockerfilePath)
 	assert.Equal(t, dockerfile, after)
 }
 
@@ -327,10 +333,10 @@ func TestRunUnreachable(t *testing.T) {
 func replaceInFile(t *testing.T, path, old, replacement string) {
 	t.Helper()
 
-	content, err := os.ReadFile(path)
-	require.NoError(t, err)
+	content := readFile(t, path)
 	require.Equal(t, 1, strings.Count(string(content), old), old)
-	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(string(content), old, replacement, 1)), 0o600))
+	updated := strings.Replace(string(content), old, replacement, 1)
+	require.NoError(t, os.WriteFile(path, []byte(updated), 0o600))
 }
 
 // skipIfRoot skips the test for root, who can write files without write permission.
@@ -410,14 +416,15 @@ func TestArgs(t *testing.T) {
 // TestMainFunction is not parallel, as it modifies the command line, the default logger and exitFunc.
 func TestMainFunction(t *testing.T) {
 	dockerfilePath, indexPath := copyRepoFiles(t)
-	dockerfile, err := os.ReadFile(dockerfilePath)
-	require.NoError(t, err)
+	dockerfile := readFile(t, dockerfilePath)
 
 	latest := map[string]string{}
 
 	for _, lib := range libraries {
-		latest[lib.name], err = argValue(string(dockerfile), lib.versionArg)
+		version, err := argValue(string(dockerfile), lib.versionArg)
 		require.NoError(t, err)
+
+		latest[lib.name] = version
 	}
 
 	server := fakeCDNJS(t, latest, fakeOptions{})

@@ -44,7 +44,7 @@ type library struct {
 }
 
 // libraries lists the web assets of the example documentation site.
-var libraries = []library{
+var libraries = []library{ //nolint:gochecknoglobals // static table of the web assets
 	{
 		name:       "highlight.js",
 		versionArg: "HLJS_VER",
@@ -78,7 +78,7 @@ const fallbackBase = "https://cdnjs.cloudflare.com/ajax/libs"
 const requestTimeout = 30 * time.Second
 
 // exitFunc holds os.Exit for normal operations and is overridden for testing.
-var exitFunc = os.Exit
+var exitFunc = os.Exit //nolint:gochecknoglobals // replaced by tests
 
 // filePermissions are the permissions of the updated files, if they are created.
 const filePermissions = 0o644

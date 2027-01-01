@@ -81,6 +81,11 @@ jobs:
             with:
                 sarif_file: results.sarif
 
+    # Go Report Card grades with goreca (https://github.com/AlphaOne1/goreca): level
+    # classic (the checks, weights and grade thresholds of the former Go Report Card)
+    # and level high (nearly all golangci-lint linters). The badges are published to
+    # the gist shared with the other projects of the maintainer; the repository ID in
+    # the file prefix survives renames.
     GoReportCard:
         runs-on: ubuntu-latest
         steps:
@@ -91,80 +96,24 @@ jobs:
 
           - name: Checkout Repository
             uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-          - name: Install Go
-            uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
             with:
-                go-version: stable
+                persist-credentials: false
 
-          - name: Install goreportcard-cli
-            run: go install github.com/gojp/goreportcard/cmd/goreportcard-cli@latest
+          - name: Grade with goreca (classic)
+            uses: AlphaOne1/goreca@bafab2258c83308b448c2ee30df3a6cd7ef73719 # v0.1.1
+            with:
+                level: classic
+                gist-id: 0f47fabbef81ed7bcc00e34da9d5d78a
+                gist-token: ${{ secrets.GIST_SECRET_TOKEN }}
+                file-prefix: goreca-${{ github.repository_id }}-classic
 
-          - name: Run Analysis and Extract Grade
-            id: analysis
-            run: |
-                # Run the CLI tool and ignore exit codes to prevent workflow failure on lower grades
-                OUTPUT=`goreportcard-cli -v | tee /dev/stdout || true`
-                
-                # Extract the grade (e.g., A+, A, B, etc.)
-                GRADE=`echo "$OUTPUT" | grep -oE 'Grade:\s*[A-F]\+?' | sed -E 's/Grade:\s*//' || echo "Unknown"`
-                
-                if [ -z "$GRADE" ]; then
-                  GRADE="A+"
-                fi
-                
-                # Determine badge color based on the grade
-                COLOR="brightgreen"
-                case "$GRADE" in
-                  A*) COLOR="brightgreen" ;;
-                  B*) COLOR="green"       ;;
-                  C*) COLOR="yellow"      ;;
-                  D*) COLOR="orange"      ;;
-                  *)  COLOR="red"         ;;
-                esac
-                
-                echo "Detected Grade: $GRADE (Color: $COLOR)"
-                
-                # Save outputs for subsequent steps
-                echo "grade=$GRADE" >> $GITHUB_OUTPUT
-                echo "color=$COLOR" >> $GITHUB_OUTPUT
-
-          - name: Generate JSON Payload
-            id: json_gen
-            run: |
-                # Read values from the previous analysis step
-                GRADE="${{ steps.analysis.outputs.grade }}"
-                COLOR="${{ steps.analysis.outputs.color }}"
-                
-                # Create the JSON structure and store it as a multi-line output
-                JSON_DATA=`cat << EOF
-                {
-                    "schemaVersion": 1,
-                    "label":         "Go Report",
-                    "message":       "$GRADE",
-                    "color":         "$COLOR"
-                }
-                EOF
-                `
-                
-                # Pass the JSON payload to the step output
-                echo "json_payload<<EOF" >> $GITHUB_OUTPUT
-                echo "$JSON_DATA"        >> $GITHUB_OUTPUT
-                echo "EOF"               >> $GITHUB_OUTPUT
-
-          - name: Update Gist
-            env:
-                GH_TOKEN: ${{ secrets.GIST_SECRET_TOKEN }}
-                GIST_ID: "0f47fabbef81ed7bcc00e34da9d5d78a"
-                BADGE_FILE: ${{ github.repository_id }}-badge.json
-            run: |
-                # Retrieve the JSON content from the previous step output and write it to a local file
-                cat << 'EOF' > ${BADGE_FILE}
-                ${{ steps.json_gen.outputs.json_payload }}
-                EOF
-                
-                echo "--- Prepared badge ${BADGE_FILE} ---"
-                cat ${BADGE_FILE}
-                
-                # Update the Gist using the GitHub CLI
-                gh gist edit "$GIST_ID" --add ${BADGE_FILE}
+          - name: Grade with goreca (high)
+            uses: AlphaOne1/goreca@bafab2258c83308b448c2ee30df3a6cd7ef73719 # v0.1.1
+            with:
+                level: high
+                # Go and golangci-lint were set up by the previous step
+                setup-go: false
+                golangci-lint-version: ''
+                gist-id: 0f47fabbef81ed7bcc00e34da9d5d78a
+                gist-token: ${{ secrets.GIST_SECRET_TOKEN }}
+                file-prefix: goreca-${{ github.repository_id }}-high

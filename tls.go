@@ -45,7 +45,7 @@ func generateTLSConfig(
 
 	// completely valid, we do not have a TLS configuration
 	if len(cert) == 0 && len(acmeDomains) == 0 {
-		return nil, nil
+		return nil, nil //nolint:nilnil // no TLS configured is a valid result, not an error
 	}
 
 	var config *tls.Config
@@ -183,7 +183,7 @@ func allowACMEChallenges(config *tls.Config) {
 		}
 
 		// a nil config means that the original config is used
-		return nil, nil
+		return nil, nil //nolint:nilnil // nil, nil is defined by crypto/tls for GetConfigForClient
 	}
 }
 

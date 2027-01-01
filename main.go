@@ -69,13 +69,14 @@ var ErrInvalidTrustedProxy = errors.New("trusted proxy must be an IP address or 
 // ErrInconsistentTraceParameters indicates that the trace-endpoint parameter is set while telemetry is disabled.
 var ErrInconsistentTraceParameters = errors.New("trace-endpoint parameter is set, but telemetry is disabled")
 
-var buildInfoTag = "" // buildInfoTag holds the tag information of the version control system
+// buildInfoTag holds the tag information of the version control system.
+var buildInfoTag = "" //nolint:gochecknoglobals // set by the linker via -ldflags
 
 // exitFunc holds os.Exit for normal operations and is overridden for testing.
-var exitFunc = os.Exit
+var exitFunc = os.Exit //nolint:gochecknoglobals // replaced by tests
 
 // startTime contains the time of the start of the executable.
-var startTime = time.Now()
+var startTime = time.Now() //nolint:gochecknoglobals // process start time, set once at startup
 
 //go:embed logo.tmpl
 var logoTmpl string
@@ -250,7 +251,7 @@ func setupTelemetryEnvVars(traceEndpoint string) error {
 }
 
 // generateFileHandler generates the handlers to serve the files, initializing all necessary middlewares.
-func generateFileHandler(
+func generateFileHandler( //nolint:funlen // linear setup of the middleware chain
 	enableTelemetry bool,
 	basePath string,
 	rootPath string,
@@ -378,7 +379,7 @@ func setupInstrumentation(
 
 // run initializes all necessary parts and starts the server.
 // It returns the desired process exit code.
-func run(signalShutdown context.Context) int {
+func run(signalShutdown context.Context) int { //nolint:funlen // linear startup sequence
 	_ = geany.PrintLogo(logoTmpl, map[string]string{"Tag": buildInfoTag, "ExeTime": utils.ExecutableTime()})
 
 	// Parse command line flags
